@@ -19,5 +19,18 @@
   "subtitles.hoodedstranger.knife_hit": "Удар ножом",
   "key.hoodedstranger.whistle": "Свистнуть",
   "subtitles.hoodedstranger.whistle": "Свист",
-  "key.hoodedstranger.shoulder": "Сменить плечо камеры"
+  "key.hoodedstranger.shoulder": "Сменить плечо камеры",
+  "menu.hoodedstranger.map": "Карта",
+  "menu.hoodedstranger.achievements": "Достижения",
+  "menu.hoodedstranger.stats": "Статистика",
+  "menu.hoodedstranger.settings": "Настройки",
+  "menu.hoodedstranger.online": "Сетевая игра",
+  "menu.hoodedstranger.quit": "Сохранить и выйти",
+  "menu.hoodedstranger.open_achievements": "Открыть достижения",
+  "menu.hoodedstranger.open_stats": "Открыть статистику",
+  "menu.hoodedstranger.open_settings": "Открыть настройки",
+  "menu.hoodedstranger.open_lan": "Открыть для сети",
+  "menu.hoodedstranger.quit_now": "Сохранить и выйти в главное меню",
+  "menu.hoodedstranger.quit_hint": "Мир будет сохранён.",
+  "menu.hoodedstranger.players": "Игроков онлайн: %s"
 }

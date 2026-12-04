@@ -199,6 +199,21 @@ public final class MiniMap {
     private static final float DEPTH = 0.006F;       // perspective: farther ahead = smaller
     private static final int CELL = 8;               // texels per mesh cell
 
+    /** A straight line made of small squares (used for the route). */
+    static void line(DrawContext context, float x1, float y1, float x2, float y2, int color, int thick) {
+        int steps = (int) Math.max(1.0F, Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)));
+        if (steps > 4000) {
+            return;
+        }
+        int half = thick / 2;
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            int x = Math.round(x1 + (x2 - x1) * t);
+            int y = Math.round(y1 + (y2 - y1) * t);
+            context.fill(x - half, y - half, x - half + thick, y - half + thick, color);
+        }
+    }
+
     /** Draws the map frame and the tilted, rotating terrain. No icons: only the map, the north mark and the arrow. */
     public static void render(DrawContext context, MinecraftClient client, int x, int y, int w, int h,
                               float tickDelta) {
@@ -223,6 +238,35 @@ public final class MiniMap {
         context.enableScissor(x, y, x + w, y + h);
         if (ready && texture != null) {
             drawTerrain(context, cx, cyPlayer, cos, sin, px - shownX, pz - shownZ);
+        }
+        // route to the marker (purple), through the same tilted projection as the terrain
+        if (Waypoints.active && Waypoints.route.size() > 1) {
+            float[] prev = null;
+            for (double[] point : Waypoints.route) {
+                float dx = (float) (point[0] - px);
+                float dz = (float) (point[1] - pz);
+                float ahead = -(dx * sin + dz * cos);
+                float depth = Math.max(0.3F, 1.0F + DEPTH * ahead);
+                float sx = cx + (dx * cos - dz * sin) * zoom / depth;
+                float sy = cyPlayer - ahead * zoom * TILT / depth;
+                float[] cur = {sx, sy};
+                if (prev != null) {
+                    line(context, prev[0], prev[1], cur[0], cur[1], 0xFF000000, 4);
+                }
+                prev = cur;
+            }
+            prev = null;
+            for (double[] point : Waypoints.route) {
+                float dx = (float) (point[0] - px);
+                float dz = (float) (point[1] - pz);
+                float ahead = -(dx * sin + dz * cos);
+                float depth = Math.max(0.3F, 1.0F + DEPTH * ahead);
+                float[] cur = {cx + (dx * cos - dz * sin) * zoom / depth, cyPlayer - ahead * zoom * TILT / depth};
+                if (prev != null) {
+                    line(context, prev[0], prev[1], cur[0], cur[1], 0xFFB066FF, 2);
+                }
+                prev = cur;
+            }
         }
         // soft darkening at the far (top) edge, like a horizon
         for (int i = 0; i < 10; i++) {

@@ -19,5 +19,18 @@
   "subtitles.hoodedstranger.knife_hit": "Knife hit",
   "key.hoodedstranger.whistle": "Whistle",
   "subtitles.hoodedstranger.whistle": "Whistle",
-  "key.hoodedstranger.shoulder": "Swap camera shoulder"
+  "key.hoodedstranger.shoulder": "Swap camera shoulder",
+  "menu.hoodedstranger.map": "Map",
+  "menu.hoodedstranger.achievements": "Achievements",
+  "menu.hoodedstranger.stats": "Statistics",
+  "menu.hoodedstranger.settings": "Settings",
+  "menu.hoodedstranger.online": "Online",
+  "menu.hoodedstranger.quit": "Save and quit",
+  "menu.hoodedstranger.open_achievements": "Open achievements",
+  "menu.hoodedstranger.open_stats": "Open statistics",
+  "menu.hoodedstranger.open_settings": "Open settings",
+  "menu.hoodedstranger.open_lan": "Open to LAN",
+  "menu.hoodedstranger.quit_now": "Save and quit to title",
+  "menu.hoodedstranger.quit_hint": "The world will be saved.",
+  "menu.hoodedstranger.players": "Players online: %s"
 }

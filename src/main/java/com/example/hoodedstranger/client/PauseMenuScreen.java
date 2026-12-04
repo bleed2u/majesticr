@@ -1,0 +1,607 @@
+package com.example.hoodedstranger.client;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.MessageScreen;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.advancement.AdvancementsScreen;
+import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
+import net.minecraft.client.gui.screen.option.OptionsScreen;
+import net.minecraft.client.gui.screen.OpenToLanScreen;
+import net.minecraft.client.gui.screen.StatsScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
+import net.minecraft.util.math.MathHelper;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The pause menu (Esc): blurred, slightly darkened game view, a title, the player's name / money / face, tabs
+ * (Map, Achievements, Statistics, Settings, Online, Save and quit) and a big map where a double click on the left
+ * mouse button sets a marker and a route to it.
+ */
+public final class PauseMenuScreen extends Screen {
+    /** Set to false to get the vanilla pause menu back. */
+    public static boolean enabled = true;
+    /** Placeholder for a future economy. */
+    public static int money = 0;
+
+    private static final String TITLE = "Майнкрафт";
+    private static final String[] TAB_KEYS = {"map", "achievements", "stats", "settings", "online", "quit"};
+    private static final int TABS = TAB_KEYS.length;
+    private static final Identifier BLUR_ID = new Identifier("hoodedstranger", "pause_blur");
+
+    private final MinecraftClient mc = MinecraftClient.getInstance();
+    private NativeImageBackedTexture blurTexture;
+    private int blurW;
+    private int blurH;
+    private int tab;
+
+    // layout
+    private int left;
+    private int right;
+    private int headerY;
+    private int tabsY;
+    private int tabsH = 20;
+    private int contentTop;
+    private int contentBottom;
+
+    // map view
+    private double viewX;
+    private double viewZ;
+    private double scale = 1.5;
+    private boolean dragging;
+    private long lastClickTime;
+    private double lastClickX;
+    private double lastClickY;
+
+    public PauseMenuScreen() {
+        super(Text.literal(TITLE));
+        captureBackground();
+        ClientPlayerEntity player = mc.player;
+        if (player != null) {
+            viewX = player.getX();
+            viewZ = player.getZ();
+        }
+    }
+
+    // ------------------------------------------------------------ blurred background
+
+    /**
+     * Takes the last rendered game frame, shrinks it about 12 times, blurs it and stretches it back with linear
+     * filtering: a cheap, safe blur that does not need any shaders.
+     */
+    private void captureBackground() {
+        try (NativeImage shot = ScreenshotRecorder.takeScreenshot(mc.getFramebuffer())) {
+            int sw = shot.getWidth();
+            int sh = shot.getHeight();
+            blurW = Math.max(16, sw / 12);
+            blurH = Math.max(9, sh / 12);
+            float[][] ch = new float[3][blurW * blurH];
+            for (int by = 0; by < blurH; by++) {
+                int y0 = by * sh / blurH;
+                int y1 = Math.max(y0 + 1, (by + 1) * sh / blurH);
+                for (int bx = 0; bx < blurW; bx++) {
+                    int x0 = bx * sw / blurW;
+                    int x1 = Math.max(x0 + 1, (bx + 1) * sw / blurW);
+                    float r = 0, g = 0, b = 0;
+                    int n = 0;
+                    for (int y = y0; y < y1; y += 2) {
+                        for (int x = x0; x < x1; x += 2) {
+                            int c = shot.getColor(x, y);          // ABGR
+                            r += c & 255;
+                            g += (c >> 8) & 255;
+                            b += (c >> 16) & 255;
+                            n++;
+                        }
+                    }
+                    int i = by * blurW + bx;
+                    ch[0][i] = r / n;
+                    ch[1][i] = g / n;
+                    ch[2][i] = b / n;
+                }
+            }
+            for (int c = 0; c < 3; c++) {
+                for (int pass = 0; pass < 3; pass++) {
+                    boxBlur(ch[c], blurW, blurH, 2);
+                }
+            }
+            NativeImage small = new NativeImage(blurW, blurH, false);
+            for (int y = 0; y < blurH; y++) {
+                for (int x = 0; x < blurW; x++) {
+                    int i = y * blurW + x;
+                    small.setColor(x, y, 0xFF000000 | ((int) ch[2][i] << 16) | ((int) ch[1][i] << 8) | (int) ch[0][i]);
+                }
+            }
+            blurTexture = new NativeImageBackedTexture(small);
+            blurTexture.setFilter(true, false);
+            mc.getTextureManager().registerTexture(BLUR_ID, blurTexture);
+        } catch (Exception e) {
+            blurTexture = null;       // falls back to a plain dark background
+        }
+    }
+
+    private static void boxBlur(float[] data, int w, int h, int radius) {
+        float[] tmp = new float[data.length];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float sum = 0;
+                int n = 0;
+                for (int k = -radius; k <= radius; k++) {
+                    int xx = MathHelper.clamp(x + k, 0, w - 1);
+                    sum += data[y * w + xx];
+                    n++;
+                }
+                tmp[y * w + x] = sum / n;
+            }
+        }
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float sum = 0;
+                int n = 0;
+                for (int k = -radius; k <= radius; k++) {
+                    int yy = MathHelper.clamp(y + k, 0, h - 1);
+                    sum += tmp[yy * w + x];
+                    n++;
+                }
+                data[y * w + x] = sum / n;
+            }
+        }
+    }
+
+    @Override
+    public void removed() {
+        if (blurTexture != null) {
+            mc.getTextureManager().destroyTexture(BLUR_ID);
+            blurTexture = null;
+        }
+    }
+
+    // ------------------------------------------------------------ layout / tabs
+
+    @Override
+    protected void init() {
+        left = Math.round(width * 0.05F);
+        right = width - left;
+        headerY = Math.round(height * 0.07F);
+        tabsY = headerY + 38;
+        contentTop = tabsY + tabsH + 2;
+        contentBottom = height - 30;
+        buildTab();
+    }
+
+    private void select(int index) {
+        tab = Math.floorMod(index, TABS);
+        buildTab();
+    }
+
+    private Text label(int i) {
+        return Text.translatable("menu.hoodedstranger." + TAB_KEYS[i]);
+    }
+
+    /** Buttons of the current tab (the map tab has none: it is handled directly). */
+    private void buildTab() {
+        clearChildren();
+        int cx = width / 2;
+        int cy = (contentTop + contentBottom) / 2;
+        int bw = 200;
+        switch (tab) {
+            case 1 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_achievements"),
+                    b -> mc.setScreen(new AdvancementsScreen(mc.player.networkHandler.getAdvancementHandler()) {
+                        @Override
+                        public void close() {
+                            mc.setScreen(PauseMenuScreen.this);
+                        }
+                    })).dimensions(cx - bw / 2, cy, bw, 20).build());
+            case 2 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_stats"),
+                    b -> mc.setScreen(new StatsScreen(this, mc.player.getStatHandler())))
+                    .dimensions(cx - bw / 2, cy, bw, 20).build());
+            case 3 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_settings"),
+                    b -> mc.setScreen(new OptionsScreen(this, mc.options))).dimensions(cx - bw / 2, cy, bw, 20).build());
+            case 4 -> {
+                if (mc.isInSingleplayer() && !mc.getServer().isRemote()) {
+                    addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_lan"),
+                            b -> mc.setScreen(new OpenToLanScreen(this))).dimensions(cx - bw / 2, cy + 10, bw, 20).build());
+                }
+            }
+            case 5 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.quit_now"),
+                    b -> saveAndQuit()).dimensions(cx - bw / 2, cy, bw, 20).build());
+            default -> {
+            }
+        }
+    }
+
+    /** Same as the vanilla "Save and Quit to Title" button. */
+    private void saveAndQuit() {
+        boolean local = mc.isInSingleplayer();
+        mc.world.disconnect();
+        if (local) {
+            mc.disconnect(new MessageScreen(Text.translatable("menu.savingLevel")));
+        } else {
+            mc.disconnect();
+        }
+        TitleScreen title = new TitleScreen();
+        mc.setScreen(local ? title : new MultiplayerScreen(title));
+    }
+
+    private int tabLeft(int i) {
+        return left + (right - left) * i / TABS;
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        drawBackground(context);
+        drawHeader(context);
+        drawTabs(context, mouseX, mouseY);
+        switch (tab) {
+            case 0 -> drawMap(context, mouseX, mouseY);
+            case 4 -> drawOnline(context);
+            default -> drawInfoPanel(context);
+        }
+        drawFooter(context);
+        super.render(context, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public void renderBackground(DrawContext context) {
+        // drawn in render()
+    }
+
+    private void drawBackground(DrawContext context) {
+        if (blurTexture != null) {
+            context.drawTexture(BLUR_ID, 0, 0, width, height, 0.0F, 0.0F, blurW, blurH, blurW, blurH);
+            context.fill(0, 0, width, height, 0x80000000);        // slight darkening
+        } else {
+            context.fill(0, 0, width, height, 0xE0101214);
+        }
+    }
+
+    private void drawHeader(DrawContext context) {
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(left, headerY, 0.0F);
+        m.scale(3.0F, 3.0F, 1.0F);
+        context.drawTextWithShadow(textRenderer, Text.literal(TITLE).formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
+        m.pop();
+
+        ClientPlayerEntity player = mc.player;
+        if (player == null) {
+            return;
+        }
+        int face = 30;
+        int fx = right - face;
+        int fy = headerY - 2;
+        context.fill(fx - 1, fy - 1, fx + face + 1, fy + face + 1, 0xFF000000);
+        Identifier skin = player.getSkinTexture();
+        context.drawTexture(skin, fx, fy, face, face, 8.0F, 8.0F, 8, 8, 64, 64);
+        context.drawTexture(skin, fx, fy, face, face, 40.0F, 8.0F, 8, 8, 64, 64);     // hat layer
+        String name = mc.getSession().getUsername().toUpperCase();
+        String cash = "$" + money;
+        context.drawTextWithShadow(textRenderer, name, fx - 8 - textRenderer.getWidth(name), fy + 6, 0xFFFFFF);
+        context.drawTextWithShadow(textRenderer, cash, fx - 8 - textRenderer.getWidth(cash), fy + 18, 0xFFFFFF);
+    }
+
+    private void drawTabs(DrawContext context, int mouseX, int mouseY) {
+        for (int i = 0; i < TABS; i++) {
+            int x0 = tabLeft(i);
+            int x1 = tabLeft(i + 1);
+            boolean active = i == tab;
+            boolean hover = mouseX >= x0 && mouseX < x1 && mouseY >= tabsY && mouseY < tabsY + tabsH;
+            int bg = active ? 0xFFEFEFEF : hover ? 0xAA2A2D31 : 0x99000000;
+            context.fill(x0, tabsY, x1, tabsY + tabsH, bg);
+            if (i > 0) {
+                context.fill(x0, tabsY, x0 + 1, tabsY + tabsH, 0x55FFFFFF);
+            }
+            if (active) {
+                context.fill(x0, tabsY - 2, x1, tabsY, 0xFF8BC34A);
+            }
+            Text text = label(i);
+            int tx = (x0 + x1) / 2 - textRenderer.getWidth(text) / 2;
+            context.drawText(textRenderer, text, tx, tabsY + 6, active ? 0xFF111111 : 0xFFFFFFFF, false);
+        }
+        // little arrows at both ends, like in the reference
+        int ay = tabsY + tabsH / 2;
+        for (int i = 0; i < 4; i++) {
+            context.fill(left - 8 + i, ay - 4 + i, left - 7 + i, ay + 5 - i, 0xFFFFFFFF);
+            context.fill(right + 8 - i, ay - 4 + i, right + 9 - i, ay + 5 - i, 0xFFFFFFFF);
+        }
+    }
+
+    private void drawFooter(DrawContext context) {
+        String[][] hints = tab == 0
+                ? new String[][]{{"Q E", "Вкладки"}, {"2×ЛКМ", "Поставить метку"}, {"ПКМ", "Убрать метку"}, {"Tab", "Скрыть меню"}, {"Esc", "Назад"}}
+                : new String[][]{{"Q E", "Вкладки"}, {"Tab", "Скрыть меню"}, {"Esc", "Назад"}};
+        int total = 0;
+        for (String[] h : hints) {
+            total += textRenderer.getWidth(h[0]) + 8 + 4 + textRenderer.getWidth(h[1]) + 14;
+        }
+        int x = right - total + 14;
+        int y = height - 20;
+        context.fill(x - 8, y - 4, right + 2, y + 14, 0x99000000);
+        for (String[] h : hints) {
+            int kw = textRenderer.getWidth(h[0]) + 8;
+            context.fill(x, y - 1, x + kw, y + 11, 0xFFEFEFEF);
+            context.drawText(textRenderer, h[0], x + 4, y + 1, 0xFF111111, false);
+            x += kw + 4;
+            context.drawTextWithShadow(textRenderer, h[1], x, y + 1, 0xFFFFFF);
+            x += textRenderer.getWidth(h[1]) + 14;
+        }
+    }
+
+    private void drawInfoPanel(DrawContext context) {
+        context.fill(left, contentTop, right, contentBottom, 0x99000000);
+        Text title = switch (tab) {
+            case 1 -> Text.translatable("menu.hoodedstranger.achievements");
+            case 2 -> Text.translatable("menu.hoodedstranger.stats");
+            case 3 -> Text.translatable("menu.hoodedstranger.settings");
+            default -> Text.translatable("menu.hoodedstranger.quit");
+        };
+        int cy = (contentTop + contentBottom) / 2;
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(width / 2.0F, cy - 44, 0.0F);
+        m.scale(2.0F, 2.0F, 1.0F);
+        context.drawCenteredTextWithShadow(textRenderer, title, 0, 0, 0xFFFFFF);
+        m.pop();
+        if (tab == 5) {
+            context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.quit_hint"),
+                    width / 2, cy - 22, 0xFFB0B0B0);
+        }
+    }
+
+    private void drawOnline(DrawContext context) {
+        context.fill(left, contentTop, right, contentBottom, 0x99000000);
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(width / 2.0F, contentTop + 14, 0.0F);
+        m.scale(2.0F, 2.0F, 1.0F);
+        context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.online"), 0, 0, 0xFFFFFF);
+        m.pop();
+        var handler = mc.getNetworkHandler();
+        if (handler == null) {
+            return;
+        }
+        int y = contentTop + 50;
+        List<PlayerListEntry> players = new ArrayList<>(handler.getPlayerList());
+        context.drawTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.players", players.size()),
+                left + 16, y, 0xFFB0B0B0);
+        y += 14;
+        for (PlayerListEntry entry : players) {
+            if (y > contentBottom - 40) {
+                break;
+            }
+            String name = entry.getProfile().getName();
+            context.drawTextWithShadow(textRenderer, name, left + 16, y, 0xFFFFFF);
+            String ping = entry.getLatency() + " ms";
+            context.drawTextWithShadow(textRenderer, ping, right - 16 - textRenderer.getWidth(ping), y, 0xFFB0B0B0);
+            y += 11;
+        }
+    }
+
+    // ------------------------------------------------------------ the map
+
+    private int mapCenterX() {
+        return (left + right) / 2;
+    }
+
+    private int mapCenterY() {
+        return (contentTop + contentBottom) / 2;
+    }
+
+    private boolean inMap(double mx, double my) {
+        return tab == 0 && mx >= left && mx < right && my >= contentTop && my < contentBottom;
+    }
+
+    private double worldX(double mx) {
+        return viewX + (mx - mapCenterX()) / scale;
+    }
+
+    private double worldZ(double my) {
+        return viewZ + (my - mapCenterY()) / scale;
+    }
+
+    private float screenX(double wx) {
+        return (float) (mapCenterX() + (wx - viewX) * scale);
+    }
+
+    private float screenY(double wz) {
+        return (float) (mapCenterY() + (wz - viewZ) * scale);
+    }
+
+    private void drawMap(DrawContext context, int mouseX, int mouseY) {
+        context.fill(left - 1, contentTop - 1, right + 1, contentBottom + 1, 0xFF000000);
+        context.fill(left, contentTop, right, contentBottom, 0xFF1B1C1E);
+        context.enableScissor(left, contentTop, right, contentBottom);
+
+        if (BigMap.ready()) {
+            BigMap.upload();
+            MatrixStack m = context.getMatrices();
+            m.push();
+            m.translate(mapCenterX(), mapCenterY(), 0.0F);
+            m.scale((float) scale, (float) scale, 1.0F);
+            m.translate((float) -(viewX - BigMap.regionX), (float) -(viewZ - BigMap.regionZ), 0.0F);
+            context.drawTexture(BigMap.TEXTURE_ID, 0, 0, 0.0F, 0.0F, BigMap.N, BigMap.N, BigMap.N, BigMap.N);
+            m.pop();
+        }
+
+        // route
+        if (Waypoints.active && Waypoints.route.size() > 1) {
+            for (int pass = 0; pass < 2; pass++) {
+                int color = pass == 0 ? 0xFF000000 : 0xFFB066FF;
+                int thick = pass == 0 ? 4 : 2;
+                for (int i = 1; i < Waypoints.route.size(); i++) {
+                    double[] a = Waypoints.route.get(i - 1);
+                    double[] b = Waypoints.route.get(i);
+                    MiniMap.line(context, screenX(a[0]), screenY(a[1]), screenX(b[0]), screenY(b[1]), color, thick);
+                }
+            }
+        }
+
+        ClientPlayerEntity player = mc.player;
+        if (Waypoints.active) {
+            int wx = Math.round(screenX(Waypoints.x));
+            int wy = Math.round(screenY(Waypoints.z));
+            for (int i = -7; i <= 7; i++) {            // diamond pin with a dark outline
+                int span = 7 - Math.abs(i);
+                context.fill(wx - span - 1, wy + i, wx + span + 2, wy + i + 1, 0xFF000000);
+            }
+            for (int i = -6; i <= 6; i++) {
+                int span = 6 - Math.abs(i);
+                context.fill(wx - span, wy + i, wx + span + 1, wy + i + 1, 0xFFB066FF);
+            }
+            if (player != null) {
+                String dist = Math.round(Waypoints.distanceTo(player)) + " m";
+                context.drawTextWithShadow(textRenderer, dist, wx + 10, wy - 4, 0xFFFFFF);
+            }
+        }
+
+        if (player != null) {
+            drawPlayerArrow(context, screenX(player.getX()),
+                    screenY(player.getZ()), player.getYaw());
+        }
+        context.disableScissor();
+
+        // cursor coordinates
+        if (inMap(mouseX, mouseY)) {
+            String coords = "X: " + (int) Math.floor(worldX(mouseX)) + "   Z: " + (int) Math.floor(worldZ(mouseY));
+            context.fill(left, contentBottom - 14, left + textRenderer.getWidth(coords) + 10, contentBottom, 0xAA000000);
+            context.drawTextWithShadow(textRenderer, coords, left + 5, contentBottom - 11, 0xFFFFFF);
+        }
+    }
+
+    private static void drawPlayerArrow(DrawContext context, float x, float y, float yaw) {
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(x, y, 0.0F);
+        m.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(yaw + 180.0F));
+        for (int i = 0; i < 9; i++) {
+            int half = i / 2 + 1;
+            context.fill(-half - 1, -7 + i, half + 2, -6 + i, 0xFF000000);
+        }
+        for (int i = 0; i < 9; i++) {
+            int half = i / 2;
+            context.fill(-half, -7 + i, half + 1, -6 + i, 0xFFFFFFFF);
+        }
+        m.pop();
+    }
+
+    // ------------------------------------------------------------ input
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (button == 0 && mouseY >= tabsY && mouseY < tabsY + tabsH) {
+            for (int i = 0; i < TABS; i++) {
+                if (mouseX >= tabLeft(i) && mouseX < tabLeft(i + 1)) {
+                    select(i);
+                    return true;
+                }
+            }
+        }
+        if (button == 0 && mouseY >= tabsY - 2 && mouseY < tabsY + tabsH + 2) {
+            if (mouseX < left) {
+                select(tab - 1);
+                return true;
+            }
+            if (mouseX >= right) {
+                select(tab + 1);
+                return true;
+            }
+        }
+        if (inMap(mouseX, mouseY)) {
+            if (button == 1) {
+                Waypoints.clear();
+                return true;
+            }
+            if (button == 0) {
+                long now = Util.getMeasuringTimeMs();
+                if (now - lastClickTime < 400 && Math.abs(mouseX - lastClickX) < 6 && Math.abs(mouseY - lastClickY) < 6) {
+                    Waypoints.set(worldX(mouseX), worldZ(mouseY));       // double click: marker + route
+                    lastClickTime = 0;
+                    dragging = false;
+                } else {
+                    lastClickTime = now;
+                    lastClickX = mouseX;
+                    lastClickY = mouseY;
+                    dragging = true;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        dragging = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (dragging && button == 0 && tab == 0) {
+            viewX -= dx / scale;
+            viewZ -= dy / scale;
+            clampView();
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        if (inMap(mouseX, mouseY)) {
+            double beforeX = worldX(mouseX);
+            double beforeZ = worldZ(mouseY);
+            scale = MathHelper.clamp(scale * Math.pow(1.2, amount), 0.35, 6.0);
+            viewX += beforeX - worldX(mouseX);        // keep the point under the cursor in place
+            viewZ += beforeZ - worldZ(mouseY);
+            clampView();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, amount);
+    }
+
+    private void clampView() {
+        viewX = MathHelper.clamp(viewX, BigMap.regionX, BigMap.regionX + BigMap.N);
+        viewZ = MathHelper.clamp(viewZ, BigMap.regionZ, BigMap.regionZ + BigMap.N);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_Q) {
+            select(tab - 1);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_E) {
+            select(tab + 1);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_TAB) {
+            close();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_SPACE && tab == 0 && mc.player != null) {
+            viewX = mc.player.getX();                 // back to the player
+            viewZ = mc.player.getZ();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+}

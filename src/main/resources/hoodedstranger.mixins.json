@@ -10,7 +10,8 @@
     "CameraMixin",
     "ChatHudMixin",
     "MouseMixin",
-    "GameRendererMixin"
+    "GameRendererMixin",
+    "MinecraftClientMixin"
   ],
   "injectors": {
     "defaultRequire": 1

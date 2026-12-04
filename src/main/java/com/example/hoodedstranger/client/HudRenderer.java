@@ -45,7 +45,8 @@ public final class HudRenderer {
     public static void render(DrawContext context, float tickDelta) {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
-        if (player == null || client.world == null || client.options.hudHidden) {
+        if (player == null || client.world == null || client.options.hudHidden
+                || client.currentScreen instanceof PauseMenuScreen) {
             return;
         }
         ItemStack stack = player.getMainHandStack();

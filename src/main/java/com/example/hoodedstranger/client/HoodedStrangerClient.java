@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
@@ -56,6 +57,12 @@ public class HoodedStrangerClient implements ClientModInitializer {
             CameraController.tick(client);
             MiniMap.tick(client);
             AimZoom.tick(client);
+            BigMap.tick(client);
+            Waypoints.tick(client);
+            // safety net: if the replacement in MinecraftClientMixin did not apply, swap the vanilla pause menu here
+            if (PauseMenuScreen.enabled && client.currentScreen instanceof GameMenuScreen) {
+                client.setScreen(new PauseMenuScreen());
+            }
             ShootInput.tick(client);
             alignBodyWithAim(client);
 
