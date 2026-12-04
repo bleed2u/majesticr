@@ -721,21 +721,7 @@ public final class PauseMenuScreen extends Screen {
         m.pop();
     }
 
-    private static void drawPlayerArrow(DrawContext context, float x, float y, float yaw) {
-        MatrixStack m = context.getMatrices();
-        m.push();
-        m.translate(x, y, 0.0F);
-        m.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(yaw + 180.0F));
-        for (int i = 0; i < 9; i++) {
-            int half = i / 2 + 1;
-            context.fill(-half - 1, -7 + i, half + 2, -6 + i, 0xFF000000);
-        }
-        for (int i = 0; i < 9; i++) {
-            int half = i / 2;
-            context.fill(-half, -7 + i, half + 1, -6 + i, 0xFFFFFFFF);
-        }
-        m.pop();
-    }
+
 
     // ------------------------------------------------------------ input
 
