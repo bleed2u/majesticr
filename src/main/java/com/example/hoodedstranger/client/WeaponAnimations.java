@@ -25,7 +25,7 @@ public final class WeaponAnimations {
     static final int REVOLVER_DRAW_TICKS = 14;
     static final int RIFLE_DRAW_TICKS = 18;
     static final int HOLSTER_TICKS = 12;
-    public static final int WHISTLE_TICKS = 36;
+    public static final int WHISTLE_TICKS = 64;
 
     /** Set while PlayerEntityRenderer draws a first-person arm: the third-person pose must not touch the model then. */
     static boolean suppressPose;
@@ -45,7 +45,10 @@ public final class WeaponAnimations {
         int whistleStart = NEVER;
         float sprint, prevSprint; // 0..1, smoothed
         float move, prevMove;     // 0..1, smoothed
+        double bob, prevBob;      // walking phase in radians, grows with the distance walked (never jumps)
     }
+
+    private static final double BOB_WRAP = Math.PI * 2.0 * 500.0;
 
     private static final Map<PlayerEntity, State> STATES = new WeakHashMap<>();
     private static float pendingPitch;
@@ -147,16 +150,28 @@ public final class WeaponAnimations {
             state.swinging = player.handSwinging;
             state.swingTicks = player.handSwingTicks;
 
-            // smoothed movement, for the low-ready pose and the weapon sway
+            // Smoothed movement, for the low-ready pose and the weapon sway.
+            // The sway phase is accumulated from the distance walked. (It used to be "age * frequency", and because
+            // the frequency changes when sprinting starts, the phase jumped by tens of radians per tick: the arms
+            // shook like in convulsions.)
             double dx = player.getX() - player.prevX;
             double dz = player.getZ() - player.prevZ;
             float speed = (float) Math.sqrt(dx * dx + dz * dz);
-            float moving = MathHelper.clamp(speed / 0.12F, 0.0F, 1.0F);
-            float sprintTarget = player.isSprinting() && moving > 0.5F ? 1.0F : 0.0F;
+            boolean ground = player.isOnGround();
+            float moving = MathHelper.clamp(speed / 0.10F, 0.0F, 1.0F) * (ground ? 1.0F : 0.25F);
+            float sprintTarget = player.isSprinting() && moving > 0.4F ? 1.0F : 0.0F;
             state.prevSprint = state.sprint;
             state.prevMove = state.move;
-            state.sprint += (sprintTarget - state.sprint) * 0.25F;
-            state.move += (moving - state.move) * 0.25F;
+            state.sprint += (sprintTarget - state.sprint) * 0.18F;
+            state.move += (moving - state.move) * 0.18F;
+            state.prevBob = state.bob;
+            if (ground) {
+                state.bob += speed * (player.isSprinting() ? 2.3F : 2.1F);
+            }
+            if (state.bob > BOB_WRAP) {
+                state.bob -= BOB_WRAP;
+                state.prevBob -= BOB_WRAP;
+            }
         }
 
         // Recoil: kick the camera up over a few ticks instead of all at once.
@@ -270,18 +285,55 @@ public final class WeaponAnimations {
         return state == null ? 0.0F : MathHelper.lerp(tickDelta, state.prevMove, state.move);
     }
 
-    /** 0 = not whistling, 1 = hand fully at the mouth. */
-    static float whistleWeight(PlayerEntity player, float tickDelta) {
+    /** Walking phase (radians), smooth and proportional to the distance walked. */
+    static float bobPhase(PlayerEntity player, float tickDelta) {
         State state = STATES.get(player);
-        return state == null ? 0.0F : whistleWeight(state, player, tickDelta);
+        return state == null ? 0.0F : (float) (state.prevBob + (state.bob - state.prevBob) * tickDelta);
     }
 
-    private static float whistleWeight(State state, PlayerEntity player, float tickDelta) {
+    static float drawElapsed(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 100.0F : player.age - state.drawStart + tickDelta;
+    }
+
+    static float stabElapsed(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 100.0F : player.age - state.stabStart + tickDelta;
+    }
+
+    /** True while a first-person arm is being drawn: pose code must not touch the model then. */
+    public static boolean isPoseSuppressed() {
+        return suppressPose;
+    }
+
+    /** 0 = not whistling, 1 = hand fully at the mouth (ticks 0..9 up, hold while the whistle sounds, ~27..36 leaves). */
+    static float whistleMouth(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        if (state == null) {
+            return 0.0F;
+        }
         float t = player.age - state.whistleStart + tickDelta;
         if (t < 0 || t >= WHISTLE_TICKS) {
             return 0.0F;
         }
-        return smooth(t / 5.0F) * (1.0F - smooth((t - (WHISTLE_TICKS - 6)) / 6.0F));
+        return smooth(t / 9.0F) * (1.0F - smooth((t - 27.0F) / 9.0F));
+    }
+
+    /** 0..1: after the whistle the hand goes up above the head (a signal), holds, then comes down. */
+    static float whistleRaise(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        if (state == null) {
+            return 0.0F;
+        }
+        float t = player.age - state.whistleStart + tickDelta;
+        if (t < 0 || t >= WHISTLE_TICKS) {
+            return 0.0F;
+        }
+        return smooth((t - 27.0F) / 10.0F) * (1.0F - smooth((t - 50.0F) / 12.0F));
+    }
+
+    static float whistleAny(PlayerEntity player, float tickDelta) {
+        return Math.max(whistleMouth(player, tickDelta), whistleRaise(player, tickDelta));
     }
 
     /** Ticks since the whistle began (for small hand movements), or 0. */
@@ -409,7 +461,7 @@ public final class WeaponAnimations {
         float recoil = kick(player, state, tickDelta);
         float reload = reloadProgress(player, stack, gun, tickDelta);
         float sprint = sprintBlend(state, tickDelta);
-        float whistle = whistleWeight(state, player, tickDelta);
+        float whistle = whistleAny(player, tickDelta);
         float draw = drawProgress(state, player, tickDelta, auto);
 
         // Keep the torso still: the vanilla swing animation twists it on every shot.
@@ -432,8 +484,8 @@ public final class WeaponAnimations {
 
         // walking sway and breathing
         float sway = MathHelper.cos(limbAngle * 0.6662F) * limbDistance;
-        float swayAmp = 0.035F + 0.045F * sprint;
-        float breath = MathHelper.sin((player.age + tickDelta) * 0.09F) * 0.01F;
+        float swayAmp = 0.012F + 0.018F * sprint;
+        float breath = MathHelper.sin((player.age + tickDelta) * 0.09F) * 0.008F;
         mainP += swayAmp * sway + breath;
         offP += swayAmp * sway + breath;
 
@@ -482,42 +534,36 @@ public final class WeaponAnimations {
         off.roll = 0.0F;
     }
 
-    /** Hand to the mouth (vanilla "horn" pose) with a small quiver, on the arm that holds no weapon. */
+    /**
+     * Whistle with the arm that holds no weapon: the hand goes to the mouth (two fingers), holds while the sound plays,
+     * then the arm lifts straight up as a signal, waves a little and comes down. All transitions are eased.
+     */
     private static void poseWhistle(PlayerEntity player, State state, ModelPart head, ModelPart off, float mirror,
                                     float tickDelta) {
-        float w = whistleWeight(state, player, tickDelta);
-        if (w <= 0.0F) {
+        float mouth = whistleMouth(player, tickDelta);
+        float raise = whistleRaise(player, tickDelta);
+        float total = mouth + raise;
+        if (total <= 0.001F) {
             return;
         }
-        float t = player.age - state.whistleStart + tickDelta;
-        float quiver = t > 5.0F && t < WHISTLE_TICKS - 6 ? 0.035F * MathHelper.sin(t * 2.4F) : 0.0F;
-        float targetPitch = MathHelper.clamp(head.pitch, -1.2F, 1.2F) - 1.4835F + quiver;
-        float targetYaw = head.yaw + 0.52F * mirror;
-        off.pitch = MathHelper.lerp(w, off.pitch, targetPitch);
-        off.yaw = MathHelper.lerp(w, off.yaw, targetYaw);
-        off.roll = MathHelper.lerp(w, off.roll, 0.0F);
-    }
+        float t = whistleTime(player, tickDelta);
+        float quiver = t > 9.0F && t < 27.0F ? 0.03F * MathHelper.sin(t * 1.7F) : 0.0F;
 
-    // ------------------------------------------------------------ first person (knife only; guns: see FirstPersonWeaponRenderer)
+        float mouthPitch = MathHelper.clamp(head.pitch, -1.2F, 1.2F) - 1.4835F + quiver;
+        float mouthYaw = head.yaw + 0.52F * mirror;
+        float mouthRoll = 0.0F;
 
-    public static void transformFirstPerson(PlayerEntity player, ItemStack stack, net.minecraft.client.util.math.MatrixStack matrices,
-                                            float tickDelta) {
-        State state = STATES.get(player);
-        if (state == null || !stack.isOf(HoodedStrangerMod.KNIFE)) {
-            return;
-        }
-        float side = player.getMainArm() == Arm.LEFT ? -1.0F : 1.0F;
-        float drawn = player.age - state.drawStart + tickDelta;
-        float stab = player.age - state.stabStart + tickDelta;
-        if (drawn < 20) {
-            float away = 1.0F - smooth((drawn - 6.0F) / 12.0F);
-            matrices.translate(0.35F * away * side, -0.8F * away, 0.2F * away);
-        }
-        if (stab >= 0 && stab < 11) {
-            float wind = stab < 2.4F ? smooth(stab / 2.4F) : 1.0F - smooth((stab - 2.4F) / 2.0F);
-            float thrust = stab < 4.8F ? smooth((stab - 2.4F) / 2.4F) : 1.0F - smooth((stab - 6.4F) / 4.6F);
-            matrices.translate((0.08F * wind - 0.22F * thrust) * side, 0.05F * thrust,
-                    0.18F * wind - 0.42F * thrust);
-        }
+        float wave = MathHelper.sin(t * 0.45F);
+        float raisePitch = -2.95F + 0.10F * wave;
+        float raiseYaw = head.yaw;
+        float raiseRoll = -(0.40F + 0.12F * wave) * mirror;   // outward (the off arm is on the other side of the main one)
+
+        float mixPitch = (mouth * mouthPitch + raise * raisePitch) / total;
+        float mixYaw = (mouth * mouthYaw + raise * raiseYaw) / total;
+        float mixRoll = (mouth * mouthRoll + raise * raiseRoll) / total;
+        float w = Math.min(1.0F, total);
+        off.pitch = MathHelper.lerp(w, off.pitch, mixPitch);
+        off.yaw = MathHelper.lerp(w, off.yaw, mixYaw);
+        off.roll = MathHelper.lerp(w, off.roll, mixRoll);
     }
 }

@@ -28,8 +28,8 @@ import org.joml.Vector3f;
  */
 public final class FirstPersonWeaponRenderer {
     // ---- TUNING: where the middle of the gun model sits on screen ----
-    private static final float[] REV_ORIGIN = {0.20F, -0.24F, -0.72F};
-    private static final float[] RIF_ORIGIN = {0.20F, -0.25F, -0.70F};
+    private static final float[] REV_ORIGIN = {0.20F, -0.33F, -0.72F};
+    private static final float[] RIF_ORIGIN = {0.20F, -0.35F, -0.70F};
 
     // ---- TUNING: main hand centre relative to the gun origin, and the arm direction (shoulder -> hand) ----
     private static final float[] REV_MAIN = {0.13F, -0.02F, 0.04F};
@@ -62,6 +62,12 @@ public final class FirstPersonWeaponRenderer {
             {-0.10F, -0.05F, -0.12F},   // pushing it in
             {-0.10F, -0.02F, -0.30F}};
 
+    // ---- TUNING: knife. Origin = where the knife model centre sits; HAND = handle centre in that frame (right-handed,
+    // computed from the "firstperson_righthand" display of knife.json); DIR = arm direction shoulder -> hand ----
+    private static final float[] KNIFE_ORIGIN = {0.40F, -0.50F, -0.64F};
+    private static final float[] KNIFE_HAND = {-0.031F, 0.19F, 0.01F};
+    private static final float[] KNIFE_DIR = {-0.20F, 0.55F, -0.60F};
+
     /** Y of the middle of the hand inside the arm model (arm is 0.75 long). */
     private static final float HAND_Y = 0.68F;
 
@@ -81,7 +87,7 @@ public final class FirstPersonWeaponRenderer {
         float move = WeaponAnimations.moveBlend(player, tickDelta);
         float recoil = WeaponAnimations.kick(player, tickDelta);
         float reload = WeaponAnimations.reloadProgress(player, stack, gun, tickDelta);
-        float whistle = WeaponAnimations.whistleWeight(player, tickDelta);
+        float whistle = WeaponAnimations.whistleAny(player, tickDelta);
         float time = player.age + tickDelta;
 
         // outward-positive translation, rotations in degrees:
@@ -96,9 +102,10 @@ public final class FirstPersonWeaponRenderer {
         ry += 14.0F * sprint;
 
         // walking sway and breathing
-        float phase = time * (0.62F + 0.3F * sprint);
-        px += 0.012F * move * MathHelper.sin(phase);
-        py += 0.010F * move * Math.abs(MathHelper.cos(phase)) + 0.003F * MathHelper.sin(time * 0.09F);
+        float phase = WeaponAnimations.bobPhase(player, tickDelta);
+        px += 0.007F * move * MathHelper.sin(phase);
+        py -= 0.005F * move * MathHelper.cos(2.0F * phase);
+        py += 0.003F * MathHelper.sin(time * 0.09F);
 
         // recoil
         pz += 0.17F * recoil;
@@ -185,27 +192,119 @@ public final class FirstPersonWeaponRenderer {
         renderWhistleArm(player, tickDelta, matrices, vertexConsumers, light);
     }
 
+    // ------------------------------------------------------------ knife
+
+    /** First-person knife: the arm and the knife are drawn here, with draw / stab / sprint / walk animation. */
+    public static void renderKnife(HeldItemRenderer held, AbstractClientPlayerEntity player, float tickDelta,
+                                   ItemStack stack, MatrixStack matrices, VertexConsumerProvider vertexConsumers,
+                                   int light) {
+        Arm mainArm = player.getMainArm();
+        float side = mainArm == Arm.RIGHT ? 1.0F : -1.0F;
+        float drawn = WeaponAnimations.drawElapsed(player, tickDelta);
+        float stab = WeaponAnimations.stabElapsed(player, tickDelta);
+        float sprint = WeaponAnimations.sprintBlend(player, tickDelta);
+        float move = WeaponAnimations.moveBlend(player, tickDelta);
+        float phase = WeaponAnimations.bobPhase(player, tickDelta);
+        float time = player.age + tickDelta;
+
+        float px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0;
+
+        // carried low and pointing forward while sprinting
+        px += 0.04F * sprint;
+        py -= 0.14F * sprint;
+        pz += 0.04F * sprint;
+        rx -= 28.0F * sprint;
+        ry += 10.0F * sprint;
+
+        // walking sway and breathing (phase is accumulated, so no jumps)
+        px += 0.008F * move * MathHelper.sin(phase);
+        py -= 0.006F * move * MathHelper.cos(2.0F * phase);
+        rz += 1.2F * move * MathHelper.sin(phase);
+        py += 0.003F * MathHelper.sin(time * 0.09F);
+
+        // draw: the knife comes up from behind the back, from the lower right
+        if (drawn < 22.0F) {
+            float away = 1.0F - WeaponAnimations.smooth((drawn - 3.0F) / 16.0F);
+            px += 0.30F * away;
+            py -= 0.55F * away;
+            pz += 0.15F * away;
+            rx += 55.0F * away;
+            ry -= 20.0F * away;
+        }
+
+        // stab: pull back, thrust forward, recover (same timing as the third-person stab: 11 ticks)
+        if (stab >= 0.0F && stab < 11.0F) {
+            float wind = stab < 2.4F ? WeaponAnimations.smooth(stab / 2.4F)
+                    : 1.0F - WeaponAnimations.smooth((stab - 2.4F) / 2.0F);
+            float thrust = stab < 4.8F ? WeaponAnimations.smooth((stab - 2.4F) / 2.4F)
+                    : 1.0F - WeaponAnimations.smooth((stab - 6.4F) / 4.6F);
+            float calm = 1.0F - 0.7F * Math.max(wind, thrust);   // the low carry fades during the attack
+            px = px * calm + 0.06F * wind - 0.10F * thrust;
+            py = py * calm - 0.04F * wind + 0.06F * thrust;
+            pz = pz * calm + 0.12F * wind - 0.38F * thrust;
+            rx += 10.0F * wind - 6.0F * thrust;
+            ry += 8.0F * wind - 18.0F * thrust;
+        }
+
+        matrices.push();
+        matrices.translate(side * (KNIFE_ORIGIN[0] + px), KNIFE_ORIGIN[1] + py, KNIFE_ORIGIN[2] + pz);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(ry * side));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rx));
+        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rz * side));
+
+        held.renderItem(player, stack,
+                mainArm == Arm.RIGHT ? ModelTransformationMode.FIRST_PERSON_RIGHT_HAND
+                        : ModelTransformationMode.FIRST_PERSON_LEFT_HAND,
+                mainArm == Arm.LEFT, matrices, vertexConsumers, light);
+
+        if (!player.isInvisible()) {
+            renderArm(player, matrices, vertexConsumers, light, mainArm,
+                    new Vec3d(side * KNIFE_HAND[0], KNIFE_HAND[1], KNIFE_HAND[2]),
+                    new Vec3d(side * KNIFE_DIR[0], KNIFE_DIR[1], KNIFE_DIR[2]), 0.0F);
+        }
+        matrices.pop();
+
+        renderWhistleArm(player, tickDelta, matrices, vertexConsumers, light);
+    }
+
     // ------------------------------------------------------------ whistle
 
-    /** The arm that holds no weapon comes up to the mouth. Works with any item in the main hand. */
+    /**
+     * The arm that holds no weapon: comes up from below to the mouth, holds there while the sound plays, then lifts
+     * up as a signal, waves slightly and goes back down. Works with any item in the main hand.
+     */
     public static void renderWhistleArm(AbstractClientPlayerEntity player, float tickDelta, MatrixStack matrices,
-                                 VertexConsumerProvider vertexConsumers, int light) {
-        float w = WeaponAnimations.whistleWeight(player, tickDelta);
-        if (w <= 0.01F || player.isInvisible()) {
+                                        VertexConsumerProvider vertexConsumers, int light) {
+        float mouth = WeaponAnimations.whistleMouth(player, tickDelta);
+        float raise = WeaponAnimations.whistleRaise(player, tickDelta);
+        float total = mouth + raise;
+        if (total <= 0.01F || player.isInvisible()) {
             return;
         }
         Arm arm = player.getMainArm().getOpposite();
         float s = arm == Arm.RIGHT ? 1.0F : -1.0F;
-        float k = WeaponAnimations.smooth(w);
         float t = WeaponAnimations.whistleTime(player, tickDelta);
-        float quiver = MathHelper.sin(t * 3.1F) * 0.006F * w;
+        float quiver = t > 9.0F && t < 27.0F ? MathHelper.sin(t * 1.7F) * 0.004F : 0.0F;
+        float wave = MathHelper.sin(t * 0.45F);
 
-        // from below the screen up to the mouth
-        float x = MathHelper.lerp(k, s * 0.32F, s * 0.10F) + quiver * 0.7F;
-        float y = MathHelper.lerp(k, -0.95F, -0.30F) + quiver;
-        float z = MathHelper.lerp(k, -0.30F, -0.50F);
+        // three key poses: below the screen (rest), at the mouth, raised
+        float restX = s * 0.32F, restY = -0.95F, restZ = -0.30F;
+        float mouthX = s * 0.10F + quiver, mouthY = -0.30F + quiver, mouthZ = -0.50F;
+        float raiseX = s * (0.30F + 0.03F * wave), raiseY = 0.02F + 0.02F * wave, raiseZ = -0.62F;
+
+        float mixX = (mouth * mouthX + raise * raiseX) / total;
+        float mixY = (mouth * mouthY + raise * raiseY) / total;
+        float mixZ = (mouth * mouthZ + raise * raiseZ) / total;
+        float dirX = (mouth * -s * 0.15F + raise * -s * 0.20F) / total;
+        float dirY = (mouth * 0.80F + raise * 0.95F) / total;
+        float dirZ = (mouth * -0.55F + raise * -0.25F) / total;
+
+        float k = WeaponAnimations.smooth(Math.min(1.0F, total));
+        float x = MathHelper.lerp(k, restX, mixX);
+        float y = MathHelper.lerp(k, restY, mixY);
+        float z = MathHelper.lerp(k, restZ, mixZ);
         renderArm(player, matrices, vertexConsumers, light, arm, new Vec3d(x, y, z),
-                new Vec3d(-s * 0.15F, 0.80F, -0.55F), -s * 10.0F);
+                new Vec3d(dirX, dirY, dirZ), -s * 10.0F);
     }
 
     // ------------------------------------------------------------ arm helper

@@ -1,5 +1,6 @@
 package com.example.hoodedstranger.mixin;
 
+import com.example.hoodedstranger.HoodedStrangerMod;
 import com.example.hoodedstranger.client.FirstPersonWeaponRenderer;
 import com.example.hoodedstranger.client.WeaponAnimations;
 import com.example.hoodedstranger.item.GunItem;
@@ -28,10 +29,14 @@ public abstract class HeldItemRendererMixin {
             ci.cancel();
             return;
         }
-        matrices.push();
-        if (hand == Hand.MAIN_HAND) {
-            WeaponAnimations.transformFirstPerson(player, item, matrices, tickDelta);
+        if (hand == Hand.MAIN_HAND && item.isOf(HoodedStrangerMod.KNIFE)) {
+            // The knife is drawn completely by the mod too: arm, knife, draw / stab / sprint / walk animation.
+            FirstPersonWeaponRenderer.renderKnife((HeldItemRenderer) (Object) this, player, tickDelta, item,
+                    matrices, vertexConsumers, light);
+            ci.cancel();
+            return;
         }
+        matrices.push();
     }
 
     @Inject(method = "renderFirstPersonItem", at = @At("RETURN"))

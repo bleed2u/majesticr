@@ -6,7 +6,10 @@
     "BipedEntityModelMixin",
     "HeldItemRendererMixin",
     "HeldItemFeatureRendererMixin",
-    "InGameHudMixin"
+    "InGameHudMixin",
+    "CameraMixin",
+    "ChatHudMixin",
+    "MouseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

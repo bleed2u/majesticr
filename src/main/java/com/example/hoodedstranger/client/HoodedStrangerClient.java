@@ -8,16 +8,20 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.item.ItemStack;
+import net.minecraft.resource.ResourceType;
 import org.lwjgl.glfw.GLFW;
 
 public class HoodedStrangerClient implements ClientModInitializer {
     private static KeyBinding reloadKey;
     private static KeyBinding whistleKey;
+    private static KeyBinding shoulderKey;
 
     @Override
     public void onInitializeClient() {
@@ -26,11 +30,18 @@ public class HoodedStrangerClient implements ClientModInitializer {
 
         reloadKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.hoodedstranger.reload",
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.hoodedstranger"));
-
         whistleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.hoodedstranger.whistle",
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.hoodedstranger"));
+        shoulderKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.hoodedstranger.shoulder",
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "category.hoodedstranger"));
+
+        // walk / run cycles of the mob are read from its animation file
+        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(MobGait.INSTANCE);
 
         GunItem.clientShotListener = WeaponAnimations::onShot;
+
+        // Left click shoots: with a gun in the hand the vanilla attack / block breaking is cancelled.
+        ClientPreAttackCallback.EVENT.register((client, player, clickCount) -> ShootInput.holdsGun(client));
 
         // The server tells every nearby client who whistles, so everybody sees the animation.
         ClientPlayNetworking.registerGlobalReceiver(HoodedStrangerMod.WHISTLE_ANIM_PACKET,
@@ -41,6 +52,12 @@ public class HoodedStrangerClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             WeaponAnimations.tick(client);
+            LocomotionAnimator.tick(client);
+            CameraController.tick(client);
+            MiniMap.tick(client);
+            ShootInput.tick(client);
+            alignBodyWithAim(client);
+
             while (whistleKey.wasPressed()) {
                 if (client.player != null && !client.player.isSpectator()) {
                     ClientPlayNetworking.send(HoodedStrangerMod.WHISTLE_PACKET, PacketByteBufs.empty());
@@ -51,29 +68,21 @@ public class HoodedStrangerClient implements ClientModInitializer {
                     ClientPlayNetworking.send(HoodedStrangerMod.RELOAD_PACKET, PacketByteBufs.empty());
                 }
             }
-        });
-
-        // Ammo counter
-        HudRenderCallback.EVENT.register((context, tickDelta) -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player == null || client.options.hudHidden) {
-                return;
-            }
-            ItemStack stack = client.player.getMainHandStack();
-            if (stack.getItem() instanceof GunItem gun) {
-                String text = GunItem.isReloading(stack) ? "..." : gun.getAmmo(stack) + " / " + gun.getMagazine();
-                int x = context.getScaledWindowWidth() / 2 + 100;
-                int y = context.getScaledWindowHeight() - 16;
-                context.drawTextWithShadow(client.textRenderer, text, x, y, 0xFFFFFF);
-
-                // Small white dot instead of the normal crosshair (the vanilla one is cancelled by InGameHudMixin).
-                if (client.options.getPerspective().isFirstPerson() && !client.player.isSpectator()) {
-                    int cx = context.getScaledWindowWidth() / 2;
-                    int cy = context.getScaledWindowHeight() / 2;
-                    context.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0x80000000);   // faint dark outline
-                    context.fill(cx, cy, cx + 1, cy + 1, 0xFFFFFFFF);
-                }
+            while (shoulderKey.wasPressed()) {
+                CameraController.swapShoulder();
             }
         });
+
+        HudRenderCallback.EVENT.register(HudRenderer::render);
+    }
+
+    /** Third person with a gun: the body turns where the crosshair points, like in a shooter. */
+    private static void alignBodyWithAim(MinecraftClient client) {
+        ClientPlayerEntity player = client.player;
+        if (player == null || !ShootInput.holdsGun(client) || !CameraController.isThirdPersonBack(client)) {
+            return;
+        }
+        player.prevBodyYaw = player.getYaw();
+        player.bodyYaw = player.getYaw();
     }
 }

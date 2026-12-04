@@ -8,6 +8,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
@@ -25,6 +26,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,7 +41,10 @@ public class HoodedStrangerMod implements ModInitializer {
     public static final Identifier WHISTLE_PACKET = id("whistle");
     /** Server -> clients: this player (entity id) is whistling, start the animation. */
     public static final Identifier WHISTLE_ANIM_PACKET = id("whistle_anim");
-    private static final int WHISTLE_COOLDOWN_TICKS = 50;
+    /** Client -> server: trigger pulled (target point under the crosshair, third person flag). */
+    public static final Identifier SHOOT_PACKET = id("shoot");
+    private static final int WHISTLE_COOLDOWN_TICKS = 70;
+    private static final Map<UUID, Long> NEXT_SHOT = new HashMap<>();
     private static final Map<UUID, Long> LAST_WHISTLE = new HashMap<>();
 
     public static Identifier id(String path) {
@@ -115,8 +120,38 @@ public class HoodedStrangerMod implements ModInitializer {
                     }
                 }));
 
+        ServerPlayNetworking.registerGlobalReceiver(SHOOT_PACKET, (server, player, handler, buf, sender) -> {
+            Vec3d target = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            boolean thirdPerson = buf.readBoolean();
+            server.execute(() -> shoot(player, target, thirdPerson));
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            NEXT_SHOT.remove(handler.player.getUuid());
+            LAST_WHISTLE.remove(handler.player.getUuid());
+        });
+
         ServerPlayNetworking.registerGlobalReceiver(WHISTLE_PACKET, (server, player, handler, buf, sender) ->
                 server.execute(() -> whistle(player)));
+    }
+
+    /** Server side of the trigger: the fire rate is enforced here, the client only sends "I am pulling it". */
+    private static void shoot(ServerPlayerEntity player, Vec3d target, boolean thirdPerson) {
+        if (player.isSpectator() || !player.isAlive()) {
+            return;
+        }
+        ItemStack stack = player.getMainHandStack();
+        if (!(stack.getItem() instanceof GunItem gun)) {
+            return;
+        }
+        long now = player.getWorld().getTime();
+        Long next = NEXT_SHOT.get(player.getUuid());
+        if (next != null && now < next) {
+            return;
+        }
+        if (gun.tryShoot(player, stack, target, thirdPerson)) {
+            NEXT_SHOT.put(player.getUuid(), now + gun.getFireInterval());
+        }
     }
 
     /** Server side of the whistle: sound for everybody nearby, and the animation for everyone who can see the player. */

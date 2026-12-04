@@ -15,6 +15,7 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
+import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.UseAction;
@@ -26,7 +27,7 @@ import net.minecraft.world.World;
 
 import java.util.function.BiConsumer;
 
-/** Right click shoots (hold it for automatic fire), R reloads. */
+/** Left click shoots (hold it for automatic fire), R reloads. Shooting goes through a packet, see HoodedStrangerMod. */
 public class GunItem extends Item implements FabricItem {
     /** Set by the client to apply recoil; does nothing on a dedicated server. */
     public static BiConsumer<LivingEntity, GunItem> clientShotListener = (user, gun) -> { };
@@ -69,7 +70,7 @@ public class GunItem extends Item implements FabricItem {
      * from the wrong place.
      */
     public Vec3d muzzleOffset() {
-        return this.automatic ? new Vec3d(0.20, 0.16, 1.30) : new Vec3d(0.20, 0.12, 1.13);
+        return this.automatic ? new Vec3d(0.20, 0.26, 1.30) : new Vec3d(0.20, 0.21, 1.13);
     }
 
     public float getRecoil() {
@@ -106,70 +107,64 @@ public class GunItem extends Item implements FabricItem {
 
     // ------------------------------------------------------------ firing
 
+    /** Shooting is done with the LEFT mouse button through a packet (see ShootInput), so right click does nothing. */
     @Override
     public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-        ItemStack stack = user.getStackInHand(hand);
-        if (hand != Hand.MAIN_HAND || user.getItemCooldownManager().isCoolingDown(this) || isReloading(stack)) {
-            return TypedActionResult.fail(stack);
+        return TypedActionResult.pass(user.getStackInHand(hand));
+    }
+
+    public int getFireInterval() {
+        return this.fireInterval;
+    }
+
+    /**
+     * Server only: the player pulled the trigger. {@code target} is the point under the crosshair (computed by the
+     * client from the camera ray, so it is right for first person and for the over-the-shoulder camera).
+     * Returns true if a bullet was fired.
+     */
+    public boolean tryShoot(PlayerEntity user, ItemStack stack, Vec3d target, boolean thirdPerson) {
+        World world = user.getWorld();
+        if (world.isClient || isReloading(stack)) {
+            return false;
         }
+        boolean cooling = user.getItemCooldownManager().isCoolingDown(this);
         if (getAmmo(stack) <= 0) {
-            if (!world.isClient && !startReload(user, stack)) {
+            if (!cooling && !startReload(user, stack)) {
                 playAt(world, user, HoodedStrangerMod.EMPTY, 0.8F, 1.0F);
                 user.getItemCooldownManager().set(this, 8);
             }
-            return TypedActionResult.fail(stack);
+            return false;
         }
-        if (this.automatic) {
-            user.setCurrentHand(hand);
-        } else {
-            fire(world, user, stack);
-            user.getItemCooldownManager().set(this, this.fireInterval);
+        if (cooling) {
+            return false;
         }
-        return TypedActionResult.consume(stack);
+        fire(world, user, stack, target, thirdPerson);
+        return true;
     }
 
-    @Override
-    public void usageTick(World world, LivingEntity user, ItemStack stack, int remainingUseTicks) {
-        if (!this.automatic || !(user instanceof PlayerEntity player) || isReloading(stack)) {
-            return;
-        }
-        int used = getMaxUseTime(stack) - remainingUseTicks;
-        if (used % this.fireInterval != 0) {
-            return;
-        }
-        if (getAmmo(stack) <= 0) {
-            if (!world.isClient) {
-                player.stopUsingItem();
-                if (!startReload(player, stack)) {
-                    playAt(world, player, HoodedStrangerMod.EMPTY, 0.8F, 1.0F);
-                }
-            }
-            return;
-        }
-        fire(world, player, stack);
-    }
-
-    private void fire(World world, PlayerEntity user, ItemStack stack) {
-        if (world.isClient) {
-            clientShotListener.accept(user, this);
-            return;
-        }
+    private void fire(World world, PlayerEntity user, ItemStack stack, Vec3d target, boolean thirdPerson) {
         Vec3d eye = user.getEyePos();
         Vec3d look = user.getRotationVec(1.0F);
         Vec3d right = look.crossProduct(new Vec3d(0.0, 1.0, 0.0));
         right = right.lengthSquared() < 1.0E-4 ? new Vec3d(1.0, 0.0, 0.0) : right.normalize();
         Vec3d up = right.crossProduct(look).normalize();
 
-        // The barrel end as seen in first person: right of, below and in front of the eyes.
-        Vec3d offset = muzzleOffset();
-        Vec3d muzzle = eye.add(look.multiply(offset.z)).add(right.multiply(offset.x)).add(up.multiply(-offset.y));
+        Vec3d muzzle;
+        if (thirdPerson) {
+            // the gun is in the hand next to the body
+            double side = user.getMainArm() == Arm.RIGHT ? 1.0 : -1.0;
+            muzzle = eye.add(look.multiply(0.85)).add(right.multiply(0.28 * side)).add(up.multiply(-0.32));
+        } else {
+            // The barrel end as seen in first person: right of, below and in front of the eyes.
+            Vec3d offset = muzzleOffset();
+            muzzle = eye.add(look.multiply(offset.z)).add(right.multiply(offset.x)).add(up.multiply(-offset.y));
+        }
         HitResult blocked = world.raycast(new RaycastContext(eye, muzzle,
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, user));
         if (blocked.getType() != HitResult.Type.MISS) {
             muzzle = eye;   // gun is inside a wall: shoot from the eyes
         }
-        // The shot still goes where the crosshair points.
-        Vec3d direction = eye.add(look.multiply(40.0)).subtract(muzzle).normalize();
+        Vec3d direction = aimDirection(eye, look, muzzle, target);
 
         BulletEntity bullet = new BulletEntity(world, user, this.damage);
         bullet.setPosition(muzzle.x, muzzle.y, muzzle.z);
@@ -184,6 +179,20 @@ public class GunItem extends Item implements FabricItem {
         if (!user.getAbilities().creativeMode) {
             stack.getOrCreateNbt().putInt(AMMO, getAmmo(stack) - 1);
         }
+    }
+
+    /** The shot goes through the point under the crosshair; anything odd falls back to "straight ahead". */
+    private static Vec3d aimDirection(Vec3d eye, Vec3d look, Vec3d muzzle, Vec3d target) {
+        Vec3d fallback = eye.add(look.multiply(40.0)).subtract(muzzle).normalize();
+        if (target == null || !Double.isFinite(target.x) || !Double.isFinite(target.y) || !Double.isFinite(target.z)
+                || target.squaredDistanceTo(eye) > 256.0 * 256.0) {
+            return fallback;
+        }
+        Vec3d wanted = target.subtract(muzzle);
+        if (wanted.lengthSquared() < 1.0 || wanted.normalize().dotProduct(look) < 0.6) {
+            return fallback;
+        }
+        return wanted.normalize();
     }
 
     // ------------------------------------------------------------ reloading
@@ -239,11 +248,6 @@ public class GunItem extends Item implements FabricItem {
     }
 
     // ------------------------------------------------------------ item behaviour
-
-    @Override
-    public int getMaxUseTime(ItemStack stack) {
-        return 72000;
-    }
 
     @Override
     public UseAction getUseAction(ItemStack stack) {
