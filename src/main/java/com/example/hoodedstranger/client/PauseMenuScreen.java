@@ -44,7 +44,7 @@ import java.util.List;
 /**
  * The pause menu (Esc): blurred, slightly darkened game view, a title, the player's name / money / face and six tabs.
  * Choosing a tab shows its content at once as a preview; a second click on the tab (or Enter) opens it, and only then
- * the content reacts to the mouse. Esc steps back from an open tab to the tab bar, and closes the menu from there.
+ * the content reacts to the mouse. Esc closes the menu.
  * Map: double left click sets a marker and a route.
  */
 public final class PauseMenuScreen extends Screen {
@@ -283,24 +283,60 @@ public final class PauseMenuScreen extends Screen {
         return Text.translatable("menu.hoodedstranger." + TAB_KEYS[i]);
     }
 
-    /** Buttons and sliders of the current tab. */
+    /** Widgets of the current tab: none, everything is drawn in the common row style. */
     private void buildTab() {
         clearChildren();
-        int cx = width / 2;
-        int cy = (contentTop + contentBottom) / 2;
-        int bw = 200;
-        switch (tab) {
-            case 4 -> {
-                if (mc.isInSingleplayer() && mc.getServer() != null && !mc.getServer().isRemote()) {
-                    addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_lan"),
-                            b -> openSub(new OpenToLanScreen(this)))
-                            .dimensions(cx - bw / 2, contentBottom - 30, bw, 20).build());
-                }
-            }
-            case 5 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.quit_now"),
-                    b -> saveAndQuit()).dimensions(cx - 120, cy, 240, 20).build());
-            default -> {
-            }
+    }
+
+    private boolean lanAvailable() {
+        return mc.isInSingleplayer() && mc.getServer() != null && !mc.getServer().isRemote();
+    }
+
+    /** Label of the big row button of the current tab (quit / open to LAN), or null. */
+    private Text actionLabel() {
+        if (tab == 5) {
+            return Text.translatable("menu.hoodedstranger.quit_now");
+        }
+        if (tab == 4 && lanAvailable()) {
+            return Text.translatable("menu.hoodedstranger.open_lan");
+        }
+        return null;
+    }
+
+    private int actionW() {
+        return tab == 5 ? 240 : 200;
+    }
+
+    private int actionX() {
+        return width / 2 - actionW() / 2;
+    }
+
+    private int actionY() {
+        return tab == 5 ? (contentTop + contentBottom) / 2 : contentBottom - 30;
+    }
+
+    private boolean inAction(double mx, double my) {
+        return actionLabel() != null && mx >= actionX() && mx < actionX() + actionW()
+                && my >= actionY() && my < actionY() + 22;
+    }
+
+    private void drawAction(DrawContext context, int mouseX, int mouseY) {
+        Text label = actionLabel();
+        if (label == null) {
+            return;
+        }
+        boolean hover = inAction(mouseX, mouseY);
+        context.fill(actionX(), actionY(), actionX() + actionW(), actionY() + 22, hover ? 0xFFEFEFEF : 0xE0000000);
+        context.drawText(textRenderer, label, width / 2 - textRenderer.getWidth(label) / 2, actionY() + 7,
+                hover ? 0xFF111111 : 0xFFFFFFFF, false);
+    }
+
+    private void runAction() {
+        play(HoodedStrangerMod.UI_CONFIRM);
+        if (tab == 5) {
+            saveAndQuit();
+        } else {
+            openSub(new OpenToLanScreen(this));
         }
     }
 
@@ -357,13 +393,14 @@ public final class PauseMenuScreen extends Screen {
         switch (tab) {
             case 0 -> drawMap(context, mouseX, mouseY);
             case 1 -> drawAchievements(context, mouseX, mouseY, delta);
-            case 2 -> drawStats(context);
+            case 2 -> drawStats(context, entered ? mouseX : -1, entered ? mouseY : -1);
             case 3 -> settings.render(context, textRenderer, entered ? mouseX : -1, entered ? mouseY : -1);
-            case 4 -> drawOnline(context);
+            case 4 -> drawOnline(context, entered ? mouseX : -1, entered ? mouseY : -1);
             default -> drawQuit(context);
         }
         // widgets of the tab; they do not react (no hover) until the tab is opened
         super.render(context, entered ? mouseX : -1, entered ? mouseY : -1, delta);
+        drawAction(context, entered ? mouseX : -1, entered ? mouseY : -1);
         if (!entered) {
             context.fill(left, contentTop, right, contentBottom, 0x66000000);
             drawEnterHint(context);
@@ -386,12 +423,7 @@ public final class PauseMenuScreen extends Screen {
     }
 
     private void drawHeader(DrawContext context) {
-        MatrixStack m = context.getMatrices();
-        m.push();
-        m.translate(left, headerY, 0.0F);
-        m.scale(3.0F, 3.0F, 1.0F);
-        context.drawTextWithShadow(textRenderer, Text.literal(TITLE).formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
-        m.pop();
+        LoadingScreenArt.drawLogo(context, textRenderer, left, headerY, 3.0F, 1.0F);
 
         ClientPlayerEntity player = mc.player;
         if (player == null) {
@@ -438,11 +470,11 @@ public final class PauseMenuScreen extends Screen {
 
     private String[][] footerHints() {
         if (!entered) {
-            return new String[][]{{"Q E", "Вкладки"}, {"Enter", "Открыть"}, {"Tab", "Скрыть меню"}, {"Esc", "Закрыть"}};
+            return new String[][]{{"Q E", "Вкладки"}, {"Enter", "Открыть"}, {"Esc", "Закрыть"}};
         } else if (tab == 0) {
-            return new String[][]{{"2×ЛКМ", "Метка"}, {"ПКМ", "Убрать"}, {"Пробел", "К игроку"}, {"Esc", "К вкладкам"}};
+            return new String[][]{{"2×ЛКМ", "Метка"}, {"ПКМ", "Убрать"}, {"Пробел", "К игроку"}, {"Esc", "Закрыть"}};
         }
-        return new String[][]{{"Esc", "К вкладкам"}};
+        return new String[][]{{"Esc", "Закрыть"}};
     }
 
     private int footerWidth(String[][] hints) {
@@ -515,7 +547,7 @@ public final class PauseMenuScreen extends Screen {
         advScreen.render(context, entered ? mouseX : -1, entered ? mouseY : -1, delta);
     }
 
-    private void drawStats(DrawContext context) {
+    private void drawStats(DrawContext context, int mouseX, int mouseY) {
         context.fill(left, contentTop, right, contentBottom, 0x99000000);
         MatrixStack m = context.getMatrices();
         m.push();
@@ -524,7 +556,7 @@ public final class PauseMenuScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.stats"), 0, 0, 0xFFFFFF);
         m.pop();
         int listTop = contentTop + 32;
-        int rowH = 12;
+        int rowH = 16;
         int visible = Math.max(1, (contentBottom - listTop - 4) / rowH);
         if (statRows.isEmpty()) {
             context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.loading"),
@@ -538,11 +570,11 @@ public final class PauseMenuScreen extends Screen {
         for (int i = 0; i < visible && statsScroll + i < statRows.size(); i++) {
             String[] row = statRows.get(statsScroll + i);
             int y = listTop + i * rowH;
-            if (i % 2 == 0) {
-                context.fill(lx - 4, y - 1, rx + 10, y + rowH - 1, 0x33FFFFFF);
-            }
-            context.drawTextWithShadow(textRenderer, row[0], lx, y + 1, 0xFFFFFF);
-            context.drawTextWithShadow(textRenderer, row[1], rx - textRenderer.getWidth(row[1]), y + 1, 0xFFE0E0E0);
+            boolean hover = mouseX >= left && mouseX < right && mouseY >= y && mouseY < y + rowH;
+            context.fill(left, y, right, y + rowH, hover ? 0xFFEFEFEF : 0xCC000000);
+            int color = hover ? 0xFF111111 : 0xFFFFFFFF;
+            context.drawText(textRenderer, row[0], lx, y + 4, color, false);
+            context.drawText(textRenderer, row[1], rx - textRenderer.getWidth(row[1]), y + 4, color, false);
         }
         if (maxScroll > 0) {                                       // scroll bar
             int trackH = visible * rowH;
@@ -566,7 +598,7 @@ public final class PauseMenuScreen extends Screen {
                 width / 2, cy - 22, 0xFFB0B0B0);
     }
 
-    private void drawOnline(DrawContext context) {
+    private void drawOnline(DrawContext context, int mouseX, int mouseY) {
         context.fill(left, contentTop, right, contentBottom, 0x99000000);
         MatrixStack m = context.getMatrices();
         m.push();
@@ -584,14 +616,17 @@ public final class PauseMenuScreen extends Screen {
                 left + 16, y, 0xFFB0B0B0);
         y += 14;
         for (PlayerListEntry entry : players) {
-            if (y > contentBottom - 40) {
+            if (y > contentBottom - 50) {
                 break;
             }
             String name = entry.getProfile().getName();
-            context.drawTextWithShadow(textRenderer, name, left + 16, y, 0xFFFFFF);
+            boolean hover = mouseX >= left && mouseX < right && mouseY >= y - 4 && mouseY < y + 14;
+            context.fill(left, y - 4, right, y + 14, hover ? 0xFFEFEFEF : 0xCC000000);
+            int color = hover ? 0xFF111111 : 0xFFFFFFFF;
+            context.drawText(textRenderer, name, left + 16, y, color, false);
             String ping = entry.getLatency() + " ms";
-            context.drawTextWithShadow(textRenderer, ping, right - 16 - textRenderer.getWidth(ping), y, 0xFFB0B0B0);
-            y += 11;
+            context.drawText(textRenderer, ping, right - 16 - textRenderer.getWidth(ping), y, color, false);
+            y += 18;
         }
     }
 
@@ -706,6 +741,9 @@ public final class PauseMenuScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (tab == 3 && entered && settings.listening()) {
+            return settings.mouseClicked(mouseX, mouseY, button);
+        }
         // tab bar: the first click shows the tab, the second one on the same tab opens it
         if (button == 0 && mouseY >= tabsY && mouseY < tabsY + tabsH && mouseX >= left && mouseX < right) {
             for (int i = 0; i < TABS; i++) {
@@ -742,6 +780,10 @@ public final class PauseMenuScreen extends Screen {
         }
         if (tab == 3) {
             return settings.mouseClicked(mouseX, mouseY, button);
+        }
+        if (button == 0 && inAction(mouseX, mouseY)) {
+            runAction();
+            return true;
         }
         if (inMap(mouseX, mouseY)) {
             if (button == 1) {
@@ -834,9 +876,11 @@ public final class PauseMenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && entered) {
-            entered = false;                          // back to the tab bar
-            play(HoodedStrangerMod.UI_BACK);
+        if (tab == 3 && entered && settings.keyPressed(keyCode, scanCode)) {
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            close();                                  // Esc closes the menu from anywhere
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_Q) {
@@ -849,10 +893,6 @@ public final class PauseMenuScreen extends Screen {
         }
         if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && !entered) {
             enter();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_TAB) {
-            close();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_SPACE && tab == 0 && entered && mc.player != null) {

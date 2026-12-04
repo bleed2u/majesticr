@@ -8,7 +8,7 @@
   "item.hoodedstranger.rifle_ammo": "Rifle Ammo",
   "entity.hoodedstranger.bullet": "Bullet",
   "key.hoodedstranger.reload": "Reload weapon",
-  "category.hoodedstranger": "Majesticraft",
+  "category.hoodedstranger": "Hooded Stranger",
   "subtitles.hoodedstranger.revolver_shot": "Revolver shot",
   "subtitles.hoodedstranger.rifle_shot": "Rifle shot",
   "subtitles.hoodedstranger.revolver_reload": "Revolver reloading",
@@ -45,5 +45,9 @@
   "menu.hoodedstranger.set_graphics": "Graphics",
   "menu.hoodedstranger.set_other": "Other",
   "menu.hoodedstranger.opt_toggle_sneak": "Toggle sneak",
-  "menu.hoodedstranger.opt_toggle_sprint": "Toggle sprint"
+  "menu.hoodedstranger.opt_toggle_sprint": "Toggle sprint",
+  "menu.hoodedstranger.disclaimer_title": "DISCLAIMER",
+  "menu.hoodedstranger.disclaimer": "Majesticraft is not affiliated with or endorsed by Mojang Studios, Microsoft or any other rights holder. Minecraft and all trademarks used belong to their respective owners.",
+  "menu.hoodedstranger.set_keys": "Key bindings",
+  "menu.hoodedstranger.set_video": "Video"
 }

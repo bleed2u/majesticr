@@ -8,7 +8,7 @@
   "item.hoodedstranger.rifle_ammo": "Патроны для M4A4",
   "entity.hoodedstranger.bullet": "Пуля",
   "key.hoodedstranger.reload": "Перезарядить оружие",
-  "category.hoodedstranger": "Majesticraft",
+  "category.hoodedstranger": "Hooded Stranger",
   "subtitles.hoodedstranger.revolver_shot": "Выстрел из револьвера",
   "subtitles.hoodedstranger.rifle_shot": "Выстрел из M4A4",
   "subtitles.hoodedstranger.revolver_reload": "Перезарядка револьвера",
@@ -45,5 +45,9 @@
   "menu.hoodedstranger.set_graphics": "Графика",
   "menu.hoodedstranger.set_other": "Прочее",
   "menu.hoodedstranger.opt_toggle_sneak": "Приседание по нажатию",
-  "menu.hoodedstranger.opt_toggle_sprint": "Бег по нажатию"
+  "menu.hoodedstranger.opt_toggle_sprint": "Бег по нажатию",
+  "menu.hoodedstranger.disclaimer_title": "ДИСКЛЕЙМЕР",
+  "menu.hoodedstranger.disclaimer": "Majesticraft не связан и не поддерживается Mojang Studios, Microsoft или любым другим правообладателем. Minecraft и все используемые товарные знаки принадлежат их соответствующим владельцам.",
+  "menu.hoodedstranger.set_keys": "Клавиши",
+  "menu.hoodedstranger.set_video": "Видео"
 }

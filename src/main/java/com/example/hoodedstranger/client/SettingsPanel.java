@@ -2,22 +2,30 @@ package com.example.hoodedstranger.client;
 
 import com.example.hoodedstranger.HoodedStrangerMod;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.option.ControlsOptionsScreen;
 import net.minecraft.client.gui.screen.option.LanguageOptionsScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
-import net.minecraft.client.gui.screen.option.VideoOptionsScreen;
+import net.minecraft.client.option.AttackIndicator;
+import net.minecraft.client.option.CloudRenderMode;
 import net.minecraft.client.option.GameOptions;
+import net.minecraft.client.option.GraphicsMode;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.option.ParticlesMode;
 import net.minecraft.client.option.SimpleOption;
-import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.Arm;
+import net.minecraft.util.TranslatableOption;
 import net.minecraft.util.math.MathHelper;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -25,11 +33,13 @@ import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 
 /**
- * Settings in the style of the reference: a list of categories on the left, rows with a name and a value on the
- * right, the row under the mouse lit white. Used by the pause menu and by the main menu.
+ * All the settings in one style: categories on the left, rows with a name and a value on the right, the row under the
+ * mouse lit white. Sliders are dragged, toggles and lists are clicked, a key binding is clicked and then the new key
+ * is pressed. Used by the pause menu and by the main menu.
  */
 public final class SettingsPanel {
-    private static final String[] CATEGORIES = {"set_controls", "set_sound", "set_graphics", "set_other"};
+    private static final String[] CATEGORIES = {
+            "set_controls", "set_keys", "set_sound", "set_graphics", "set_video", "set_other"};
     private static final int ROW_H = 22;
 
     private final MinecraftClient mc = MinecraftClient.getInstance();
@@ -44,6 +54,7 @@ public final class SettingsPanel {
     private int category;
     private int scroll;
     private Row dragging;
+    private KeyBinding listening;
 
     public SettingsPanel(Screen parent, Consumer<Screen> opener) {
         this.parent = parent;
@@ -58,6 +69,11 @@ public final class SettingsPanel {
         this.h = h;
     }
 
+    /** True while the panel waits for a key / mouse button for a key binding. */
+    public boolean listening() {
+        return listening != null;
+    }
+
     // ------------------------------------------------------------ rows
 
     private abstract static class Row {
@@ -65,6 +81,10 @@ public final class SettingsPanel {
 
         Row(Text label) {
             this.label = label;
+        }
+
+        boolean header() {
+            return false;
         }
 
         boolean slider() {
@@ -86,6 +106,15 @@ public final class SettingsPanel {
         }
     }
 
+    private static Row header(Text label) {
+        return new Row(label) {
+            @Override
+            boolean header() {
+                return true;
+            }
+        };
+    }
+
     private static Row toggle(Text label, SimpleOption<Boolean> option) {
         return new Row(label) {
             @Override
@@ -96,6 +125,21 @@ public final class SettingsPanel {
             @Override
             void click() {
                 option.setValue(!option.getValue());
+            }
+        };
+    }
+
+    private static <T extends TranslatableOption> Row cycle(Text label, SimpleOption<T> option, T[] values) {
+        return new Row(label) {
+            @Override
+            String value() {
+                return option.getValue().getText().getString();
+            }
+
+            @Override
+            void click() {
+                int index = Math.max(0, Arrays.asList(values).indexOf(option.getValue()));
+                option.setValue(values[(index + 1) % values.length]);
             }
         };
     }
@@ -124,6 +168,22 @@ public final class SettingsPanel {
         };
     }
 
+    /** Slider for an integer option between min and max. */
+    private static Row intSlider(Text label, SimpleOption<Integer> option, int min, int max) {
+        return slider(label,
+                () -> (option.getValue() - min) / (double) (max - min),
+                p -> option.setValue(min + (int) Math.round(p * (max - min))),
+                () -> String.valueOf(option.getValue()));
+    }
+
+    /** Slider for a 0..1 option shown as a percentage. */
+    private static Row percentSlider(Text label, SimpleOption<Double> option) {
+        return slider(label,
+                () -> option.getValue(),
+                p -> option.setValue(p),
+                () -> Math.round(option.getValue() * 100.0) + "%");
+    }
+
     private static Row action(Text label, Runnable run) {
         return new Row(label) {
             @Override
@@ -134,6 +194,20 @@ public final class SettingsPanel {
             @Override
             void click() {
                 run.run();
+            }
+        };
+    }
+
+    private Row keyRow(KeyBinding key) {
+        return new Row(Text.translatable(key.getTranslationKey())) {
+            @Override
+            String value() {
+                return listening == key ? "> ... <" : key.getBoundKeyLocalizedText().getString();
+            }
+
+            @Override
+            void click() {
+                listening = key;
             }
         };
     }
@@ -153,46 +227,62 @@ public final class SettingsPanel {
         controls.add(slider(Text.translatable("options.sensitivity"),
                 () -> o.getMouseSensitivity().getValue(),
                 p -> o.getMouseSensitivity().setValue(p),
-                () -> (int) Math.round(o.getMouseSensitivity().getValue() * 200.0) + "%"));
+                () -> Math.round(o.getMouseSensitivity().getValue() * 200.0) + "%"));
         controls.add(toggle(Text.translatable("options.invertMouse"), o.getInvertYMouse()));
         controls.add(toggle(Text.translatable("options.autoJump"), o.getAutoJump()));
         controls.add(toggle(t("opt_toggle_sneak"), o.getSneakToggled()));
         controls.add(toggle(t("opt_toggle_sprint"), o.getSprintToggled()));
-        controls.add(action(Text.translatable("options.controls"), () -> open(new ControlsOptionsScreen(parent, o))));
         pages.add(controls);
+
+        List<Row> keys = new ArrayList<>();
+        KeyBinding[] sorted = o.allKeys.clone();
+        Arrays.sort(sorted);
+        String lastCategory = null;
+        for (KeyBinding key : sorted) {
+            if (!key.getCategory().equals(lastCategory)) {
+                lastCategory = key.getCategory();
+                keys.add(header(Text.translatable(lastCategory)));
+            }
+            keys.add(keyRow(key));
+        }
+        pages.add(keys);
 
         List<Row> sound = new ArrayList<>();
         for (SoundCategory cat : SoundCategory.values()) {
-            SimpleOption<Double> option = o.getSoundVolumeOption(cat);
-            sound.add(slider(Text.translatable("soundCategory." + cat.getName()),
-                    () -> option.getValue(),
-                    p -> option.setValue(p),
-                    () -> (int) Math.round(option.getValue() * 100.0) + "%"));
+            sound.add(percentSlider(Text.translatable("soundCategory." + cat.getName()), o.getSoundVolumeOption(cat)));
         }
         sound.add(toggle(Text.translatable("options.showSubtitles"), o.getShowSubtitles()));
         pages.add(sound);
 
         List<Row> graphics = new ArrayList<>();
-        graphics.add(slider(Text.translatable("options.fov"),
-                () -> (o.getFov().getValue() - 30) / 80.0,
-                p -> o.getFov().setValue((int) Math.round(30 + p * 80)),
-                () -> String.valueOf(o.getFov().getValue())));
-        graphics.add(slider(Text.translatable("options.renderDistance"),
-                () -> (o.getViewDistance().getValue() - 2) / 30.0,
-                p -> o.getViewDistance().setValue((int) Math.round(2 + p * 30)),
-                () -> String.valueOf(o.getViewDistance().getValue())));
+        graphics.add(intSlider(Text.translatable("options.fov"), o.getFov(), 30, 110));
+        graphics.add(intSlider(Text.translatable("options.renderDistance"), o.getViewDistance(), 2, 32));
         graphics.add(slider(Text.translatable("options.framerateLimit"),
                 () -> (o.getMaxFps().getValue() - 10) / 250.0,
                 p -> o.getMaxFps().setValue((int) Math.round(p * 25) * 10 + 10),
                 () -> o.getMaxFps().getValue() >= 260 ? "260+" : String.valueOf(o.getMaxFps().getValue())));
-        graphics.add(slider(Text.translatable("options.gamma"),
-                () -> o.getGamma().getValue(),
-                p -> o.getGamma().setValue(p),
-                () -> (int) Math.round(o.getGamma().getValue() * 100.0) + "%"));
+        graphics.add(percentSlider(Text.translatable("options.gamma"), o.getGamma()));
         graphics.add(toggle(Text.translatable("options.viewBobbing"), o.getBobView()));
         graphics.add(toggle(Text.translatable("options.vsync"), o.getEnableVsync()));
-        graphics.add(action(Text.translatable("options.video"), () -> open(new VideoOptionsScreen(parent, o))));
+        graphics.add(toggle(Text.translatable("options.fullscreen"), o.getFullscreen()));
         pages.add(graphics);
+
+        List<Row> video = new ArrayList<>();
+        video.add(cycle(Text.translatable("options.graphics"), o.getGraphicsMode(), GraphicsMode.values()));
+        video.add(cycle(Text.translatable("options.renderClouds"), o.getCloudRenderMode(), CloudRenderMode.values()));
+        video.add(cycle(Text.translatable("options.particles"), o.getParticles(), ParticlesMode.values()));
+        video.add(intSlider(Text.translatable("options.simulationDistance"), o.getSimulationDistance(), 5, 32));
+        video.add(slider(Text.translatable("options.entityDistanceScaling"),
+                () -> (o.getEntityDistanceScaling().getValue() - 0.5) / 4.5,
+                p -> o.getEntityDistanceScaling().setValue(0.5 + Math.round(p * 18) / 4.0),
+                () -> Math.round(o.getEntityDistanceScaling().getValue() * 100.0) + "%"));
+        video.add(intSlider(Text.translatable("options.biomeBlendRadius"), o.getBiomeBlendRadius(), 0, 7));
+        video.add(intSlider(Text.translatable("options.mipmapLevels"), o.getMipmapLevels(), 0, 4));
+        video.add(percentSlider(Text.translatable("options.fovEffectScale"), o.getFovEffectScale()));
+        video.add(toggle(Text.translatable("options.entityShadows"), o.getEntityShadows()));
+        video.add(cycle(Text.translatable("options.attackIndicator"), o.getAttackIndicator(), AttackIndicator.values()));
+        video.add(cycle(Text.translatable("options.mainHand"), o.getMainArm(), Arm.values()));
+        pages.add(video);
 
         List<Row> other = new ArrayList<>();
         other.add(action(Text.translatable("options.language"),
@@ -205,6 +295,10 @@ public final class SettingsPanel {
 
     private int leftW() {
         return Math.max(80, w * 27 / 100);
+    }
+
+    private int catH() {
+        return Math.max(12, Math.min(ROW_H, h / CATEGORIES.length));
     }
 
     private int barW() {
@@ -239,15 +333,13 @@ public final class SettingsPanel {
 
     public void render(DrawContext c, TextRenderer tr, int mx, int my) {
         int lw = leftW();
+        int ch = catH();
         for (int i = 0; i < CATEGORIES.length; i++) {
-            int ry = y + i * ROW_H;
-            if (ry + ROW_H > y + h) {
-                break;
-            }
+            int ry = y + i * ch;
             boolean sel = i == category;
-            boolean hover = mx >= x && mx < x + lw && my >= ry && my < ry + ROW_H;
-            c.fill(x, ry, x + lw, ry + ROW_H, sel ? 0xFFEFEFEF : hover ? 0xE02A2D31 : 0xCC000000);
-            c.drawText(tr, t(CATEGORIES[i]), x + 10, ry + (ROW_H - 8) / 2, sel ? 0xFF111111 : 0xFFFFFFFF, false);
+            boolean hover = mx >= x && mx < x + lw && my >= ry && my < ry + ch;
+            c.fill(x, ry, x + lw, ry + ch, sel ? 0xFFEFEFEF : hover ? 0xE02A2D31 : 0xCC000000);
+            c.drawText(tr, t(CATEGORIES[i]), x + 10, ry + (ch - 8) / 2, sel ? 0xFF111111 : 0xFFFFFFFF, false);
         }
 
         int rx0 = x + lw;
@@ -258,12 +350,16 @@ public final class SettingsPanel {
         for (int r = 0; r < visibleRows() && scroll + r < rows.size(); r++) {
             Row row = rows.get(scroll + r);
             int ry = y + r * ROW_H;
+            int ty = ry + (ROW_H - 8) / 2;
+            if (row.header()) {
+                c.drawText(tr, row.label, rx0 + 10, ty, 0xFF8BC34A, false);
+                continue;
+            }
             boolean hover = row == dragging || (mx >= rx0 && mx < rx1 && my >= ry && my < ry + ROW_H);
             if (hover) {
                 c.fill(rx0, ry, rx1, ry + ROW_H, 0xFFEFEFEF);
             }
             int text = hover ? 0xFF111111 : 0xFFFFFFFF;
-            int ty = ry + (ROW_H - 8) / 2;
             c.drawText(tr, row.label, rx0 + 10, ty, text, false);
             String value = row.value();
             if (row.slider()) {
@@ -295,13 +391,32 @@ public final class SettingsPanel {
         }
     }
 
+    private void bind(InputUtil.Key key) {
+        mc.options.setKeyCode(listening, key);
+        KeyBinding.updateKeysByCode();
+        listening = null;
+        mc.options.write();
+    }
+
+    public boolean keyPressed(int keyCode, int scanCode) {
+        if (listening == null) {
+            return false;
+        }
+        bind(keyCode == GLFW.GLFW_KEY_ESCAPE ? InputUtil.UNKNOWN_KEY : InputUtil.fromKeyCode(keyCode, scanCode));
+        return true;
+    }
+
     public boolean mouseClicked(double mx, double my, int button) {
+        if (listening != null) {                                  // a mouse button as the new key
+            bind(InputUtil.Type.MOUSE.createFromCode(button));
+            return true;
+        }
         if (button != 0 || !in(mx, my)) {
             return false;
         }
         int lw = leftW();
-        int index = (int) ((my - y) / ROW_H);
         if (mx < x + lw) {
+            int index = (int) ((my - y) / catH());
             if (index >= 0 && index < CATEGORIES.length && index != category) {
                 category = index;
                 scroll = 0;
@@ -309,9 +424,13 @@ public final class SettingsPanel {
             }
             return true;
         }
-        index += scroll;
-        if (index >= 0 && index < rows().size() && (my - y) / ROW_H < visibleRows()) {
+        int visible = (int) ((my - y) / ROW_H);
+        int index = visible + scroll;
+        if (visible < visibleRows() && index >= 0 && index < rows().size()) {
             Row row = rows().get(index);
+            if (row.header()) {
+                return true;
+            }
             if (row.slider()) {
                 if (mx >= barX() - 6) {
                     dragging = row;

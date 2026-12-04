@@ -3,9 +3,7 @@ package com.example.hoodedstranger.client;
 import com.example.hoodedstranger.HoodedStrangerMod;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.RotatingCubeMapRenderer;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerWarningScreen;
 import net.minecraft.client.gui.screen.world.SelectWorldScreen;
@@ -35,7 +33,8 @@ public final class HoodedTitleScreen extends Screen {
     private static final int SETTINGS = 4;
 
     private final MinecraftClient mc = MinecraftClient.getInstance();
-    private final RotatingCubeMapRenderer panorama = new RotatingCubeMapRenderer(TitleScreen.PANORAMA_CUBE_MAP);
+    private CustomImages.Image background;
+    private CustomImages.Image side;
     private final SettingsPanel settings;
     private int mode = HOME;
 
@@ -87,6 +86,8 @@ public final class HoodedTitleScreen extends Screen {
         navY = panelBottom + (height - panelBottom) / 2 - 4;
         settings.setBounds(left, panelTop, right - left, panelBottom - panelTop);
         linesWidth = -1;
+        background = CustomImages.get("background");
+        side = CustomImages.get("side");
     }
 
     private Text navLabel(int i) {
@@ -114,9 +115,12 @@ public final class HoodedTitleScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        panorama.render(delta, 1.0F);
-        context.fill(0, 0, width, height, 0x70000000);              // darkening
-        context.fill(0, 0, width, height, 0x287A4F8C);              // a soft violet tint, like the reference
+        if (background != null) {                                   // the player's own background.png
+            CustomImages.drawCover(context, background, 0, 0, width, height);
+            context.fill(0, 0, width, height, 0x80000000);
+        } else {
+            NightScene.draw(context, width, height);
+        }
         context.fillGradient(0, panelBottom, width, height, 0x00000000, 0xB0000000);
 
         drawHeader(context);
@@ -135,13 +139,13 @@ public final class HoodedTitleScreen extends Screen {
     }
 
     private void drawHeader(DrawContext context) {
-        Text title = Text.translatable(mode == SETTINGS ? "menu.hoodedstranger.settings" : "menu.hoodedstranger.home");
+        Text title = mode == SETTINGS ? Text.translatable("menu.hoodedstranger.settings") : Text.literal("Majesticraft");
         MatrixStack m = context.getMatrices();
         m.push();
         m.translate(left, headerY, 0.0F);
         m.scale(3.0F, 3.0F, 1.0F);
         context.drawTextWithShadow(textRenderer,
-                Text.literal(title.getString().toUpperCase()).formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
+                title.copy().formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
         m.pop();
     }
 
@@ -163,10 +167,14 @@ public final class HoodedTitleScreen extends Screen {
         int split = right - (right - left) / 3;
         context.fill(left, panelTop, split, panelBottom, 0xE6000000);
 
-        // right part: a big creeper face
-        context.fillGradient(split, panelTop, right, panelBottom, 0xFF2F5A36, 0xFF12241A);
-        int size = Math.max(32, Math.min(right - split - 30, panelBottom - panelTop - 30));
-        CreeperArt.drawGreen(context, (split + right) / 2 - size / 2, (panelTop + panelBottom) / 2 - size / 2, size);
+        // right part: the player's side.png, or a big creeper face by default
+        if (side != null) {
+            CustomImages.drawCover(context, side, split, panelTop, right, panelBottom);
+        } else {
+            context.fillGradient(split, panelTop, right, panelBottom, 0xFF2F5A36, 0xFF12241A);
+            int size = Math.max(32, Math.min(right - split - 30, panelBottom - panelTop - 30));
+            CreeperArt.drawGreen(context, (split + right) / 2 - size / 2, (panelTop + panelBottom) / 2 - size / 2, size);
+        }
 
         int x = left + 16;
         int maxW = split - x - 16;
@@ -268,7 +276,18 @@ public final class HoodedTitleScreen extends Screen {
     }
 
     @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (mode == SETTINGS && settings.keyPressed(keyCode, scanCode)) {
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (mode == SETTINGS && settings.listening()) {
+            return settings.mouseClicked(mouseX, mouseY, button);
+        }
         if (button == 0 && mouseY >= navY - 8 && mouseY < navY + 16) {
             layoutNav();
             for (int i = 0; i < NAV.length; i++) {
