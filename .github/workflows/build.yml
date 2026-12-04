@@ -1,7 +1,8 @@
-name: build
+name: Majesticraft Build
 on: [push, workflow_dispatch]
 jobs:
   build:
+    name: Build Majesticraft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,5 +13,5 @@ jobs:
       - run: chmod +x gradlew && ./gradlew build --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: hoodedstranger-jar
+          name: majesticraft-jar
           path: build/libs/*.jar
