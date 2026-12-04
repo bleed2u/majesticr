@@ -57,9 +57,6 @@ public final class PauseMenuScreen extends Screen {
     private static final String[] TAB_KEYS = {"map", "achievements", "stats", "settings", "online", "quit"};
     private static final int TABS = TAB_KEYS.length;
     private static final Identifier BLUR_ID = new Identifier("hoodedstranger", "pause_blur");
-    /** Size of the vanilla advancements window (252x140 plus a margin); it is drawn scaled into the content area. */
-    private static final int ADV_W = 256;
-    private static final int ADV_H = 144;
 
     private final MinecraftClient mc = MinecraftClient.getInstance();
     private NativeImageBackedTexture blurTexture;
@@ -229,7 +226,11 @@ public final class PauseMenuScreen extends Screen {
             opened = true;
             play(HoodedStrangerMod.UI_OPEN);
         }
+        boolean hadAdvancements = advScreen != null;
         enterPreview();
+        if (hadAdvancements) {
+            initAdvancements();          // window resized: centre the window again
+        }
         buildTab();
     }
 
@@ -267,7 +268,7 @@ public final class PauseMenuScreen extends Screen {
                     // the dimmed background is ours
                 }
             };
-            advScreen.init(mc, ADV_W, ADV_H);
+            initAdvancements();
         }
         if (tab == 2 && mc.getNetworkHandler() != null) {
             mc.getNetworkHandler().sendPacket(new ClientStatusC2SPacket(ClientStatusC2SPacket.Mode.REQUEST_STATS));
@@ -400,12 +401,7 @@ public final class PauseMenuScreen extends Screen {
         super.render(context, entered ? mouseX : -1, entered ? mouseY : -1, delta);
         if (!entered) {
             context.fill(left, contentTop, right, contentBottom, 0x66000000);
-            Text hint = Text.translatable("menu.hoodedstranger.press_again");
-            int hw = textRenderer.getWidth(hint) + 16;
-            int hx = (left + right) / 2 - hw / 2;
-            int hy = contentBottom - 28;
-            context.fill(hx, hy, hx + hw, hy + 16, 0xCC000000);
-            context.drawCenteredTextWithShadow(textRenderer, hint, (left + right) / 2, hy + 4, 0xFFFFFF);
+            drawEnterHint(context);
         }
         drawFooter(context);
     }
@@ -475,19 +471,26 @@ public final class PauseMenuScreen extends Screen {
         }
     }
 
-    private void drawFooter(DrawContext context) {
-        String[][] hints;
+    private String[][] footerHints() {
         if (!entered) {
-            hints = new String[][]{{"Q E", "Вкладки"}, {"Enter", "Открыть"}, {"Tab", "Скрыть меню"}, {"Esc", "Закрыть"}};
+            return new String[][]{{"Q E", "Вкладки"}, {"Enter", "Открыть"}, {"Tab", "Скрыть меню"}, {"Esc", "Закрыть"}};
         } else if (tab == 0) {
-            hints = new String[][]{{"2×ЛКМ", "Метка"}, {"ПКМ", "Убрать"}, {"Пробел", "К игроку"}, {"Esc", "К вкладкам"}};
-        } else {
-            hints = new String[][]{{"Esc", "К вкладкам"}};
+            return new String[][]{{"2×ЛКМ", "Метка"}, {"ПКМ", "Убрать"}, {"Пробел", "К игроку"}, {"Esc", "К вкладкам"}};
         }
+        return new String[][]{{"Esc", "К вкладкам"}};
+    }
+
+    private int footerWidth(String[][] hints) {
         int total = 0;
         for (String[] h : hints) {
             total += textRenderer.getWidth(h[0]) + 8 + 4 + textRenderer.getWidth(h[1]) + 14;
         }
+        return total;
+    }
+
+    private void drawFooter(DrawContext context) {
+        String[][] hints = footerHints();
+        int total = footerWidth(hints);
         int x = right - total + 14;
         int y = height - 20;
         context.fill(x - 8, y - 4, right + 2, y + 14, 0x99000000);
@@ -501,37 +504,50 @@ public final class PauseMenuScreen extends Screen {
         }
     }
 
-    private float advScale() {
-        float cw = right - left;
-        float ch = contentBottom - contentTop;
-        return MathHelper.clamp(Math.min(cw / ADV_W, ch / ADV_H), 1.0F, 3.0F);
+    /**
+     * "Click the tab again or press Enter": drawn in the bottom bar on the left, next to the key hints, so it never
+     * covers (or is covered by) the content of a tab (the LAN button, the settings, the player list...).
+     */
+    private void drawEnterHint(DrawContext context) {
+        int footerStart = right - footerWidth(footerHints()) + 14 - 8;
+        int avail = footerStart - 10 - left - 12;
+        if (avail < 40) {
+            return;
+        }
+        String text = Text.translatable("menu.hoodedstranger.press_again").getString();
+        if (textRenderer.getWidth(text) > avail) {
+            text = textRenderer.trimToWidth(text, avail - textRenderer.getWidth("...")) + "...";
+        }
+        int y = height - 20;
+        int w = textRenderer.getWidth(text) + 12;
+        context.fill(left, y - 4, left + w, y + 14, 0x99000000);
+        context.drawTextWithShadow(textRenderer, text, left + 6, y + 1, 0xFFFFFF);
     }
 
-    private float advOx() {
-        return (left + right) / 2.0F - ADV_W * advScale() / 2.0F;
+    /** Top of the 140 px high vanilla window: centred in the content area but never above it. */
+    private int advTop() {
+        int cy = (contentTop + contentBottom) / 2;
+        return Math.max(contentTop, cy - 70);
     }
 
-    private float advOy() {
-        return (contentTop + contentBottom) / 2.0F - ADV_H * advScale() / 2.0F;
+    /**
+     * (Re)creates the vanilla advancements screen. 1.20.1 scissors ignore the matrix stack, so the window cannot be
+     * scaled or translated (the tree and its tooltips got clipped away). Instead the screen is given a size that makes
+     * vanilla centre the window exactly where we want it, and it is rendered at raw GUI coordinates.
+     */
+    private void initAdvancements() {
+        if (advScreen != null) {
+            advScreen.init(mc, width, advTop() * 2 + 140);
+        }
     }
 
-    /** The real vanilla advancements window, drawn scaled up inside the content area. */
+    /** The real vanilla advancements window, centred in the content area. */
     private void drawAchievements(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(left, contentTop, right, contentBottom, 0x99000000);
         if (advScreen == null) {
             return;
         }
-        float s = advScale();
-        context.enableScissor(left, contentTop, right, contentBottom);
-        MatrixStack m = context.getMatrices();
-        m.push();
-        m.translate(advOx(), advOy(), 0.0F);
-        m.scale(s, s, 1.0F);
-        int vx = entered ? (int) ((mouseX - advOx()) / s) : -1;
-        int vy = entered ? (int) ((mouseY - advOy()) / s) : -1;
-        advScreen.render(context, vx, vy, delta);
-        m.pop();
-        context.disableScissor();
+        advScreen.render(context, entered ? mouseX : -1, entered ? mouseY : -1, delta);
     }
 
     private void drawStats(DrawContext context) {
@@ -721,8 +737,6 @@ public final class PauseMenuScreen extends Screen {
         m.pop();
     }
 
-
-
     // ------------------------------------------------------------ input
 
     @Override
@@ -751,11 +765,15 @@ public final class PauseMenuScreen extends Screen {
             }
         }
         if (!entered) {
+            // a click anywhere on the previewed content opens the tab (same as Enter)
+            if (button == 0 && mouseX >= left && mouseX < right && mouseY >= contentTop && mouseY < contentBottom) {
+                enter();
+                return true;
+            }
             return false;
         }
         if (tab == 1 && advScreen != null) {
-            float s = advScale();
-            return advScreen.mouseClicked((mouseX - advOx()) / s, (mouseY - advOy()) / s, button);
+            return advScreen.mouseClicked(mouseX, mouseY, button);
         }
         if (inMap(mouseX, mouseY)) {
             if (button == 1) {
@@ -788,8 +806,7 @@ public final class PauseMenuScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         dragging = false;
         if (entered && tab == 1 && advScreen != null) {
-            float s = advScale();
-            return advScreen.mouseReleased((mouseX - advOx()) / s, (mouseY - advOy()) / s, button);
+            return advScreen.mouseReleased(mouseX, mouseY, button);
         }
         return entered && super.mouseReleased(mouseX, mouseY, button);
     }
@@ -800,8 +817,7 @@ public final class PauseMenuScreen extends Screen {
             return false;
         }
         if (tab == 1 && advScreen != null) {
-            float s = advScale();
-            return advScreen.mouseDragged((mouseX - advOx()) / s, (mouseY - advOy()) / s, button, dx / s, dy / s);
+            return advScreen.mouseDragged(mouseX, mouseY, button, dx, dy);
         }
         if (dragging && button == 0 && tab == 0) {
             viewX -= dx / scale;
