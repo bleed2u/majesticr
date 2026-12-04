@@ -32,5 +32,18 @@
   "menu.hoodedstranger.players": "Игроков онлайн: %s",
   "menu.hoodedstranger.press_again": "Нажмите на вкладку ещё раз или Enter, чтобы открыть",
   "menu.hoodedstranger.loading": "Загрузка...",
-  "menu.hoodedstranger.all_settings": "Все настройки..."
+  "menu.hoodedstranger.all_settings": "Все настройки...",
+  "menu.hoodedstranger.home": "Главная",
+  "menu.hoodedstranger.singleplayer": "Одиночная игра",
+  "menu.hoodedstranger.multiplayer": "Сетевая игра",
+  "menu.hoodedstranger.realms": "Realms",
+  "menu.hoodedstranger.quit_game": "Выход",
+  "menu.hoodedstranger.no_repo": "Укажите репозиторий GitHub в ReleaseNotes.REPO, чтобы здесь появилось описание последнего релиза.",
+  "menu.hoodedstranger.release_error": "Не удалось загрузить описание последнего релиза.",
+  "menu.hoodedstranger.set_controls": "Управление",
+  "menu.hoodedstranger.set_sound": "Звук",
+  "menu.hoodedstranger.set_graphics": "Графика",
+  "menu.hoodedstranger.set_other": "Прочее",
+  "menu.hoodedstranger.opt_toggle_sneak": "Приседание по нажатию",
+  "menu.hoodedstranger.opt_toggle_sprint": "Бег по нажатию"
 }

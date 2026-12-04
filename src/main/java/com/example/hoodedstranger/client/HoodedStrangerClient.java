@@ -63,6 +63,10 @@ public class HoodedStrangerClient implements ClientModInitializer {
             if (PauseMenuScreen.enabled && client.currentScreen instanceof GameMenuScreen) {
                 client.setScreen(new PauseMenuScreen());
             }
+            if (HoodedTitleScreen.enabled && client.currentScreen != null
+                    && client.currentScreen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class) {
+                client.setScreen(new HoodedTitleScreen());
+            }
             ShootInput.tick(client);
             alignBodyWithAim(client);
 

@@ -32,5 +32,18 @@
   "menu.hoodedstranger.players": "Players online: %s",
   "menu.hoodedstranger.press_again": "Click the tab again or press Enter to open it",
   "menu.hoodedstranger.loading": "Loading...",
-  "menu.hoodedstranger.all_settings": "All settings..."
+  "menu.hoodedstranger.all_settings": "All settings...",
+  "menu.hoodedstranger.home": "Home",
+  "menu.hoodedstranger.singleplayer": "Singleplayer",
+  "menu.hoodedstranger.multiplayer": "Multiplayer",
+  "menu.hoodedstranger.realms": "Realms",
+  "menu.hoodedstranger.quit_game": "Quit",
+  "menu.hoodedstranger.no_repo": "Set your GitHub repository in ReleaseNotes.REPO to show the latest release here.",
+  "menu.hoodedstranger.release_error": "Could not load the latest release.",
+  "menu.hoodedstranger.set_controls": "Controls",
+  "menu.hoodedstranger.set_sound": "Sound",
+  "menu.hoodedstranger.set_graphics": "Graphics",
+  "menu.hoodedstranger.set_other": "Other",
+  "menu.hoodedstranger.opt_toggle_sneak": "Toggle sneak",
+  "menu.hoodedstranger.opt_toggle_sprint": "Toggle sprint"
 }

@@ -86,6 +86,7 @@ public final class PauseMenuScreen extends Screen {
     private double lastClickY;
 
     // tab content
+    private final SettingsPanel settings;
     private AdvancementsScreen advScreen;
     private List<String[]> statRows = new ArrayList<>();
     private int statsScroll;
@@ -93,6 +94,7 @@ public final class PauseMenuScreen extends Screen {
 
     public PauseMenuScreen() {
         super(Text.literal(TITLE));
+        settings = new SettingsPanel(this, this::openSub);
         captureBackground();
         ClientPlayerEntity player = mc.player;
         if (player != null) {
@@ -222,6 +224,7 @@ public final class PauseMenuScreen extends Screen {
         tabsY = headerY + 38;
         contentTop = tabsY + tabsH + 2;
         contentBottom = height - 30;
+        settings.setBounds(left, contentTop, right - left, contentBottom - contentTop);
         if (!opened) {
             opened = true;
             play(HoodedStrangerMod.UI_OPEN);
@@ -287,7 +290,6 @@ public final class PauseMenuScreen extends Screen {
         int cy = (contentTop + contentBottom) / 2;
         int bw = 200;
         switch (tab) {
-            case 3 -> buildSettings();
             case 4 -> {
                 if (mc.isInSingleplayer() && mc.getServer() != null && !mc.getServer().isRemote()) {
                     addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_lan"),
@@ -300,43 +302,6 @@ public final class PauseMenuScreen extends Screen {
             default -> {
             }
         }
-    }
-
-    private void addOption(SimpleOption<?> option, int x, int y) {
-        addDrawableChild(option.createWidget(mc.options, x, y, 200));
-    }
-
-    /** The most used settings right here, the rest through the vanilla screens. */
-    private void buildSettings() {
-        GameOptions o = mc.options;
-        int cx = width / 2;
-        int x1 = cx - 205;
-        int x2 = cx + 5;
-        int y = contentTop + 8;
-        int step = 22;
-        addOption(o.getFov(), x1, y);
-        addOption(o.getViewDistance(), x2, y);
-        y += step;
-        addOption(o.getMouseSensitivity(), x1, y);
-        addOption(o.getGamma(), x2, y);
-        y += step;
-        addOption(o.getBobView(), x1, y);
-        addOption(o.getSoundVolumeOption(SoundCategory.MASTER), x2, y);
-        y += step;
-        addOption(o.getMaxFps(), x1, y);
-        y += step + 4;
-        addDrawableChild(ButtonWidget.builder(Text.translatable("options.video"),
-                b -> openSub(new VideoOptionsScreen(this, o))).dimensions(x1, y, 200, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.translatable("options.controls"),
-                b -> openSub(new ControlsOptionsScreen(this, o))).dimensions(x2, y, 200, 20).build());
-        y += step;
-        addDrawableChild(ButtonWidget.builder(Text.translatable("options.sounds"),
-                b -> openSub(new SoundOptionsScreen(this, o))).dimensions(x1, y, 200, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.translatable("options.language"),
-                b -> openSub(new LanguageOptionsScreen(this, o, mc.getLanguageManager()))).dimensions(x2, y, 200, 20).build());
-        y += step;
-        addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.all_settings"),
-                b -> openSub(new OptionsScreen(this, o))).dimensions(x1, y, 410, 20).build());
     }
 
     /** Same as the vanilla "Save and Quit to Title" button. */
@@ -393,7 +358,7 @@ public final class PauseMenuScreen extends Screen {
             case 0 -> drawMap(context, mouseX, mouseY);
             case 1 -> drawAchievements(context, mouseX, mouseY, delta);
             case 2 -> drawStats(context);
-            case 3 -> context.fill(left, contentTop, right, contentBottom, 0x99000000);
+            case 3 -> settings.render(context, textRenderer, entered ? mouseX : -1, entered ? mouseY : -1);
             case 4 -> drawOnline(context);
             default -> drawQuit(context);
         }
@@ -775,6 +740,9 @@ public final class PauseMenuScreen extends Screen {
         if (tab == 1 && advScreen != null) {
             return advScreen.mouseClicked(mouseX, mouseY, button);
         }
+        if (tab == 3) {
+            return settings.mouseClicked(mouseX, mouseY, button);
+        }
         if (inMap(mouseX, mouseY)) {
             if (button == 1) {
                 if (Waypoints.active) {
@@ -805,6 +773,10 @@ public final class PauseMenuScreen extends Screen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         dragging = false;
+        if (entered && tab == 3) {
+            settings.mouseReleased();
+            return true;
+        }
         if (entered && tab == 1 && advScreen != null) {
             return advScreen.mouseReleased(mouseX, mouseY, button);
         }
@@ -819,6 +791,9 @@ public final class PauseMenuScreen extends Screen {
         if (tab == 1 && advScreen != null) {
             return advScreen.mouseDragged(mouseX, mouseY, button, dx, dy);
         }
+        if (tab == 3) {
+            return settings.mouseDragged(mouseX);
+        }
         if (dragging && button == 0 && tab == 0) {
             viewX -= dx / scale;
             viewZ -= dy / scale;
@@ -832,6 +807,9 @@ public final class PauseMenuScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (!entered) {
             return false;
+        }
+        if (tab == 3) {
+            return settings.mouseScrolled(mouseX, mouseY, amount);
         }
         if (tab == 2) {
             statsScroll -= (int) Math.signum(amount) * 3;
