@@ -68,6 +68,12 @@ public class HoodedStrangerMod implements ModInitializer {
     public static final SoundEvent KNIFE_SWING = sound("knife_swing");
     public static final SoundEvent KNIFE_HIT = sound("knife_hit");
     public static final SoundEvent WHISTLE = sound("whistle");
+    public static final SoundEvent UI_TAB = sound("ui_tab");
+    public static final SoundEvent UI_CONFIRM = sound("ui_confirm");
+    public static final SoundEvent UI_BACK = sound("ui_back");
+    public static final SoundEvent UI_MARKER = sound("ui_marker");
+    public static final SoundEvent UI_OPEN = sound("ui_open");
+    public static final SoundEvent UI_CLOSE = sound("ui_close");
 
     public static final EntityType<HoodedStrangerEntity> HOODED_STRANGER = Registry.register(
             Registries.ENTITY_TYPE,

@@ -26,11 +26,11 @@
   "menu.hoodedstranger.settings": "Настройки",
   "menu.hoodedstranger.online": "Сетевая игра",
   "menu.hoodedstranger.quit": "Сохранить и выйти",
-  "menu.hoodedstranger.open_achievements": "Открыть достижения",
-  "menu.hoodedstranger.open_stats": "Открыть статистику",
-  "menu.hoodedstranger.open_settings": "Открыть настройки",
   "menu.hoodedstranger.open_lan": "Открыть для сети",
   "menu.hoodedstranger.quit_now": "Сохранить и выйти в главное меню",
   "menu.hoodedstranger.quit_hint": "Мир будет сохранён.",
-  "menu.hoodedstranger.players": "Игроков онлайн: %s"
+  "menu.hoodedstranger.players": "Игроков онлайн: %s",
+  "menu.hoodedstranger.press_again": "Нажмите на вкладку ещё раз или Enter, чтобы открыть",
+  "menu.hoodedstranger.loading": "Загрузка...",
+  "menu.hoodedstranger.all_settings": "Все настройки..."
 }

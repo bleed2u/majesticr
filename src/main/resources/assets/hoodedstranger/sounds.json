@@ -52,5 +52,35 @@
   "sounds": [
    "hoodedstranger:whistle"
   ]
+ },
+ "ui_tab": {
+  "sounds": [
+   "hoodedstranger:ui_tab"
+  ]
+ },
+ "ui_confirm": {
+  "sounds": [
+   "hoodedstranger:ui_confirm"
+  ]
+ },
+ "ui_back": {
+  "sounds": [
+   "hoodedstranger:ui_back"
+  ]
+ },
+ "ui_marker": {
+  "sounds": [
+   "hoodedstranger:ui_marker"
+  ]
+ },
+ "ui_open": {
+  "sounds": [
+   "hoodedstranger:ui_open"
+  ]
+ },
+ "ui_close": {
+  "sounds": [
+   "hoodedstranger:ui_close"
+  ]
  }
 }

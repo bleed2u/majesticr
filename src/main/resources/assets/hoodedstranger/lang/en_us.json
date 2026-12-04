@@ -26,11 +26,11 @@
   "menu.hoodedstranger.settings": "Settings",
   "menu.hoodedstranger.online": "Online",
   "menu.hoodedstranger.quit": "Save and quit",
-  "menu.hoodedstranger.open_achievements": "Open achievements",
-  "menu.hoodedstranger.open_stats": "Open statistics",
-  "menu.hoodedstranger.open_settings": "Open settings",
   "menu.hoodedstranger.open_lan": "Open to LAN",
   "menu.hoodedstranger.quit_now": "Save and quit to title",
   "menu.hoodedstranger.quit_hint": "The world will be saved.",
-  "menu.hoodedstranger.players": "Players online: %s"
+  "menu.hoodedstranger.players": "Players online: %s",
+  "menu.hoodedstranger.press_again": "Click the tab again or press Enter to open it",
+  "menu.hoodedstranger.loading": "Loading...",
+  "menu.hoodedstranger.all_settings": "All settings..."
 }

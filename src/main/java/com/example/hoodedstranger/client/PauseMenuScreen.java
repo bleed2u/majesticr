@@ -1,22 +1,35 @@
 package com.example.hoodedstranger.client;
 
+import com.example.hoodedstranger.HoodedStrangerMod;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.MessageScreen;
+import net.minecraft.client.gui.screen.OpenToLanScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.advancement.AdvancementsScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
+import net.minecraft.client.gui.screen.option.ControlsOptionsScreen;
+import net.minecraft.client.gui.screen.option.LanguageOptionsScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
-import net.minecraft.client.gui.screen.OpenToLanScreen;
-import net.minecraft.client.gui.screen.StatsScreen;
+import net.minecraft.client.gui.screen.option.SoundOptionsScreen;
+import net.minecraft.client.gui.screen.option.VideoOptionsScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.client.option.GameOptions;
+import net.minecraft.client.option.SimpleOption;
+import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.network.packet.c2s.play.ClientStatusC2SPacket;
+import net.minecraft.registry.Registries;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.stat.Stat;
+import net.minecraft.stat.Stats;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
@@ -25,12 +38,14 @@ import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
- * The pause menu (Esc): blurred, slightly darkened game view, a title, the player's name / money / face, tabs
- * (Map, Achievements, Statistics, Settings, Online, Save and quit) and a big map where a double click on the left
- * mouse button sets a marker and a route to it.
+ * The pause menu (Esc): blurred, slightly darkened game view, a title, the player's name / money / face and six tabs.
+ * Choosing a tab shows its content at once as a preview; a second click on the tab (or Enter) opens it, and only then
+ * the content reacts to the mouse. Esc steps back from an open tab to the tab bar, and closes the menu from there.
+ * Map: double left click sets a marker and a route.
  */
 public final class PauseMenuScreen extends Screen {
     /** Set to false to get the vanilla pause menu back. */
@@ -42,19 +57,25 @@ public final class PauseMenuScreen extends Screen {
     private static final String[] TAB_KEYS = {"map", "achievements", "stats", "settings", "online", "quit"};
     private static final int TABS = TAB_KEYS.length;
     private static final Identifier BLUR_ID = new Identifier("hoodedstranger", "pause_blur");
+    /** Size of the vanilla advancements window (252x140 plus a margin); it is drawn scaled into the content area. */
+    private static final int ADV_W = 256;
+    private static final int ADV_H = 144;
 
     private final MinecraftClient mc = MinecraftClient.getInstance();
     private NativeImageBackedTexture blurTexture;
     private int blurW;
     private int blurH;
     private int tab;
+    private boolean entered;
+    private boolean keepBlur;
+    private boolean opened;
 
     // layout
     private int left;
     private int right;
     private int headerY;
     private int tabsY;
-    private int tabsH = 20;
+    private final int tabsH = 20;
     private int contentTop;
     private int contentBottom;
 
@@ -67,6 +88,12 @@ public final class PauseMenuScreen extends Screen {
     private double lastClickX;
     private double lastClickY;
 
+    // tab content
+    private AdvancementsScreen advScreen;
+    private List<String[]> statRows = new ArrayList<>();
+    private int statsScroll;
+    private int statsAge;
+
     public PauseMenuScreen() {
         super(Text.literal(TITLE));
         captureBackground();
@@ -75,6 +102,10 @@ public final class PauseMenuScreen extends Screen {
             viewX = player.getX();
             viewZ = player.getZ();
         }
+    }
+
+    private void play(SoundEvent sound) {
+        mc.getSoundManager().play(PositionedSoundInstance.master(sound, 1.0F));
     }
 
     // ------------------------------------------------------------ blurred background
@@ -163,64 +194,148 @@ public final class PauseMenuScreen extends Screen {
 
     @Override
     public void removed() {
-        if (blurTexture != null) {
+        leaveTab();
+        mc.options.write();
+        if (blurTexture != null && !keepBlur) {
             mc.getTextureManager().destroyTexture(BLUR_ID);
             blurTexture = null;
         }
+    }
+
+    @Override
+    public void close() {
+        play(HoodedStrangerMod.UI_CLOSE);
+        super.close();
+    }
+
+    /** Opens a vanilla screen on top; it returns here when it is closed. */
+    private void openSub(Screen screen) {
+        keepBlur = true;
+        mc.setScreen(screen);
     }
 
     // ------------------------------------------------------------ layout / tabs
 
     @Override
     protected void init() {
+        keepBlur = false;
         left = Math.round(width * 0.05F);
         right = width - left;
         headerY = Math.round(height * 0.07F);
         tabsY = headerY + 38;
         contentTop = tabsY + tabsH + 2;
         contentBottom = height - 30;
+        if (!opened) {
+            opened = true;
+            play(HoodedStrangerMod.UI_OPEN);
+        }
+        enterPreview();
         buildTab();
     }
 
     private void select(int index) {
-        tab = Math.floorMod(index, TABS);
+        int next = Math.floorMod(index, TABS);
+        leaveTab();
+        tab = next;
+        entered = false;
+        enterPreview();
         buildTab();
+        play(HoodedStrangerMod.UI_TAB);
+    }
+
+    private void enter() {
+        if (!entered) {
+            entered = true;
+            play(HoodedStrangerMod.UI_CONFIRM);
+        }
+    }
+
+    private void leaveTab() {
+        if (advScreen != null) {
+            advScreen.removed();
+            advScreen = null;
+        }
+    }
+
+    /** What a tab needs as soon as it is shown. */
+    private void enterPreview() {
+        statsScroll = 0;
+        if (tab == 1 && advScreen == null && mc.player != null) {
+            advScreen = new AdvancementsScreen(mc.player.networkHandler.getAdvancementHandler()) {
+                @Override
+                public void renderBackground(DrawContext context) {
+                    // the dimmed background is ours
+                }
+            };
+            advScreen.init(mc, ADV_W, ADV_H);
+        }
+        if (tab == 2 && mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(new ClientStatusC2SPacket(ClientStatusC2SPacket.Mode.REQUEST_STATS));
+            rebuildStats();
+        }
     }
 
     private Text label(int i) {
         return Text.translatable("menu.hoodedstranger." + TAB_KEYS[i]);
     }
 
-    /** Buttons of the current tab (the map tab has none: it is handled directly). */
+    /** Buttons and sliders of the current tab. */
     private void buildTab() {
         clearChildren();
         int cx = width / 2;
         int cy = (contentTop + contentBottom) / 2;
         int bw = 200;
         switch (tab) {
-            case 1 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_achievements"),
-                    b -> mc.setScreen(new AdvancementsScreen(mc.player.networkHandler.getAdvancementHandler()) {
-                        @Override
-                        public void close() {
-                            mc.setScreen(PauseMenuScreen.this);
-                        }
-                    })).dimensions(cx - bw / 2, cy, bw, 20).build());
-            case 2 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_stats"),
-                    b -> mc.setScreen(new StatsScreen(this, mc.player.getStatHandler())))
-                    .dimensions(cx - bw / 2, cy, bw, 20).build());
-            case 3 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_settings"),
-                    b -> mc.setScreen(new OptionsScreen(this, mc.options))).dimensions(cx - bw / 2, cy, bw, 20).build());
+            case 3 -> buildSettings();
             case 4 -> {
-                if (mc.isInSingleplayer() && !mc.getServer().isRemote()) {
+                if (mc.isInSingleplayer() && mc.getServer() != null && !mc.getServer().isRemote()) {
                     addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.open_lan"),
-                            b -> mc.setScreen(new OpenToLanScreen(this))).dimensions(cx - bw / 2, cy + 10, bw, 20).build());
+                            b -> openSub(new OpenToLanScreen(this)))
+                            .dimensions(cx - bw / 2, contentBottom - 30, bw, 20).build());
                 }
             }
             case 5 -> addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.quit_now"),
-                    b -> saveAndQuit()).dimensions(cx - bw / 2, cy, bw, 20).build());
+                    b -> saveAndQuit()).dimensions(cx - 120, cy, 240, 20).build());
             default -> {
             }
         }
+    }
+
+    private void addOption(SimpleOption<?> option, int x, int y) {
+        addDrawableChild(option.createWidget(mc.options, x, y, 200));
+    }
+
+    /** The most used settings right here, the rest through the vanilla screens. */
+    private void buildSettings() {
+        GameOptions o = mc.options;
+        int cx = width / 2;
+        int x1 = cx - 205;
+        int x2 = cx + 5;
+        int y = contentTop + 8;
+        int step = 22;
+        addOption(o.getFov(), x1, y);
+        addOption(o.getViewDistance(), x2, y);
+        y += step;
+        addOption(o.getMouseSensitivity(), x1, y);
+        addOption(o.getGamma(), x2, y);
+        y += step;
+        addOption(o.getBobView(), x1, y);
+        addOption(o.getSoundVolumeOption(SoundCategory.MASTER), x2, y);
+        y += step;
+        addOption(o.getMaxFps(), x1, y);
+        y += step + 4;
+        addDrawableChild(ButtonWidget.builder(Text.translatable("options.video"),
+                b -> openSub(new VideoOptionsScreen(this, o))).dimensions(x1, y, 200, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.translatable("options.controls"),
+                b -> openSub(new ControlsOptionsScreen(this, o))).dimensions(x2, y, 200, 20).build());
+        y += step;
+        addDrawableChild(ButtonWidget.builder(Text.translatable("options.sounds"),
+                b -> openSub(new SoundOptionsScreen(this, o))).dimensions(x1, y, 200, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.translatable("options.language"),
+                b -> openSub(new LanguageOptionsScreen(this, o, mc.getLanguageManager()))).dimensions(x2, y, 200, 20).build());
+        y += step;
+        addDrawableChild(ButtonWidget.builder(Text.translatable("menu.hoodedstranger.all_settings"),
+                b -> openSub(new OptionsScreen(this, o))).dimensions(x1, y, 410, 20).build());
     }
 
     /** Same as the vanilla "Save and Quit to Title" button. */
@@ -240,6 +355,32 @@ public final class PauseMenuScreen extends Screen {
         return left + (right - left) * i / TABS;
     }
 
+    @Override
+    public void tick() {
+        if (tab == 2 && ++statsAge % 10 == 0) {
+            rebuildStats();
+        }
+    }
+
+    /** All non-zero "custom" statistics (play time, distance, deaths, ...) with the vanilla names and formatting. */
+    private void rebuildStats() {
+        if (mc.player == null) {
+            return;
+        }
+        var handler = mc.player.getStatHandler();
+        List<String[]> rows = new ArrayList<>();
+        for (Identifier id : Registries.CUSTOM_STAT) {
+            Stat<Identifier> stat = Stats.CUSTOM.getOrCreateStat(id);
+            int value = handler.getStat(stat);
+            if (value > 0) {
+                rows.add(new String[]{
+                        Text.translatable("stat." + id.toString().replace(':', '.')).getString(), stat.format(value)});
+            }
+        }
+        rows.sort(Comparator.comparing(r -> r[0]));
+        statRows = rows;
+    }
+
     // ------------------------------------------------------------ drawing
 
     @Override
@@ -249,11 +390,24 @@ public final class PauseMenuScreen extends Screen {
         drawTabs(context, mouseX, mouseY);
         switch (tab) {
             case 0 -> drawMap(context, mouseX, mouseY);
+            case 1 -> drawAchievements(context, mouseX, mouseY, delta);
+            case 2 -> drawStats(context);
+            case 3 -> context.fill(left, contentTop, right, contentBottom, 0x99000000);
             case 4 -> drawOnline(context);
-            default -> drawInfoPanel(context);
+            default -> drawQuit(context);
+        }
+        // widgets of the tab; they do not react (no hover) until the tab is opened
+        super.render(context, entered ? mouseX : -1, entered ? mouseY : -1, delta);
+        if (!entered) {
+            context.fill(left, contentTop, right, contentBottom, 0x66000000);
+            Text hint = Text.translatable("menu.hoodedstranger.press_again");
+            int hw = textRenderer.getWidth(hint) + 16;
+            int hx = (left + right) / 2 - hw / 2;
+            int hy = contentBottom - 28;
+            context.fill(hx, hy, hx + hw, hy + 16, 0xCC000000);
+            context.drawCenteredTextWithShadow(textRenderer, hint, (left + right) / 2, hy + 4, 0xFFFFFF);
         }
         drawFooter(context);
-        super.render(context, mouseX, mouseY, delta);
     }
 
     @Override
@@ -301,7 +455,7 @@ public final class PauseMenuScreen extends Screen {
             int x1 = tabLeft(i + 1);
             boolean active = i == tab;
             boolean hover = mouseX >= x0 && mouseX < x1 && mouseY >= tabsY && mouseY < tabsY + tabsH;
-            int bg = active ? 0xFFEFEFEF : hover ? 0xAA2A2D31 : 0x99000000;
+            int bg = active ? (entered ? 0xFFEFEFEF : 0xFFB4B7BC) : hover ? 0xAA2A2D31 : 0x99000000;
             context.fill(x0, tabsY, x1, tabsY + tabsH, bg);
             if (i > 0) {
                 context.fill(x0, tabsY, x0 + 1, tabsY + tabsH, 0x55FFFFFF);
@@ -322,9 +476,14 @@ public final class PauseMenuScreen extends Screen {
     }
 
     private void drawFooter(DrawContext context) {
-        String[][] hints = tab == 0
-                ? new String[][]{{"Q E", "Вкладки"}, {"2×ЛКМ", "Поставить метку"}, {"ПКМ", "Убрать метку"}, {"Tab", "Скрыть меню"}, {"Esc", "Назад"}}
-                : new String[][]{{"Q E", "Вкладки"}, {"Tab", "Скрыть меню"}, {"Esc", "Назад"}};
+        String[][] hints;
+        if (!entered) {
+            hints = new String[][]{{"Q E", "Вкладки"}, {"Enter", "Открыть"}, {"Tab", "Скрыть меню"}, {"Esc", "Закрыть"}};
+        } else if (tab == 0) {
+            hints = new String[][]{{"2×ЛКМ", "Метка"}, {"ПКМ", "Убрать"}, {"Пробел", "К игроку"}, {"Esc", "К вкладкам"}};
+        } else {
+            hints = new String[][]{{"Esc", "К вкладкам"}};
+        }
         int total = 0;
         for (String[] h : hints) {
             total += textRenderer.getWidth(h[0]) + 8 + 4 + textRenderer.getWidth(h[1]) + 14;
@@ -342,25 +501,88 @@ public final class PauseMenuScreen extends Screen {
         }
     }
 
-    private void drawInfoPanel(DrawContext context) {
+    private float advScale() {
+        float cw = right - left;
+        float ch = contentBottom - contentTop;
+        return MathHelper.clamp(Math.min(cw / ADV_W, ch / ADV_H), 1.0F, 3.0F);
+    }
+
+    private float advOx() {
+        return (left + right) / 2.0F - ADV_W * advScale() / 2.0F;
+    }
+
+    private float advOy() {
+        return (contentTop + contentBottom) / 2.0F - ADV_H * advScale() / 2.0F;
+    }
+
+    /** The real vanilla advancements window, drawn scaled up inside the content area. */
+    private void drawAchievements(DrawContext context, int mouseX, int mouseY, float delta) {
         context.fill(left, contentTop, right, contentBottom, 0x99000000);
-        Text title = switch (tab) {
-            case 1 -> Text.translatable("menu.hoodedstranger.achievements");
-            case 2 -> Text.translatable("menu.hoodedstranger.stats");
-            case 3 -> Text.translatable("menu.hoodedstranger.settings");
-            default -> Text.translatable("menu.hoodedstranger.quit");
-        };
+        if (advScreen == null) {
+            return;
+        }
+        float s = advScale();
+        context.enableScissor(left, contentTop, right, contentBottom);
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(advOx(), advOy(), 0.0F);
+        m.scale(s, s, 1.0F);
+        int vx = entered ? (int) ((mouseX - advOx()) / s) : -1;
+        int vy = entered ? (int) ((mouseY - advOy()) / s) : -1;
+        advScreen.render(context, vx, vy, delta);
+        m.pop();
+        context.disableScissor();
+    }
+
+    private void drawStats(DrawContext context) {
+        context.fill(left, contentTop, right, contentBottom, 0x99000000);
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(width / 2.0F, contentTop + 8, 0.0F);
+        m.scale(2.0F, 2.0F, 1.0F);
+        context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.stats"), 0, 0, 0xFFFFFF);
+        m.pop();
+        int listTop = contentTop + 32;
+        int rowH = 12;
+        int visible = Math.max(1, (contentBottom - listTop - 4) / rowH);
+        if (statRows.isEmpty()) {
+            context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.loading"),
+                    width / 2, listTop + 10, 0xFFB0B0B0);
+            return;
+        }
+        int maxScroll = Math.max(0, statRows.size() - visible);
+        statsScroll = MathHelper.clamp(statsScroll, 0, maxScroll);
+        int lx = left + 16;
+        int rx = right - 22;
+        for (int i = 0; i < visible && statsScroll + i < statRows.size(); i++) {
+            String[] row = statRows.get(statsScroll + i);
+            int y = listTop + i * rowH;
+            if (i % 2 == 0) {
+                context.fill(lx - 4, y - 1, rx + 10, y + rowH - 1, 0x33FFFFFF);
+            }
+            context.drawTextWithShadow(textRenderer, row[0], lx, y + 1, 0xFFFFFF);
+            context.drawTextWithShadow(textRenderer, row[1], rx - textRenderer.getWidth(row[1]), y + 1, 0xFFE0E0E0);
+        }
+        if (maxScroll > 0) {                                       // scroll bar
+            int trackH = visible * rowH;
+            int barH = Math.max(12, trackH * visible / statRows.size());
+            int barY = listTop + (trackH - barH) * statsScroll / maxScroll;
+            context.fill(right - 10, listTop, right - 6, listTop + trackH, 0x55000000);
+            context.fill(right - 10, barY, right - 6, barY + barH, 0xFFEFEFEF);
+        }
+    }
+
+    private void drawQuit(DrawContext context) {
+        context.fill(left, contentTop, right, contentBottom, 0x99000000);
         int cy = (contentTop + contentBottom) / 2;
         MatrixStack m = context.getMatrices();
         m.push();
         m.translate(width / 2.0F, cy - 44, 0.0F);
         m.scale(2.0F, 2.0F, 1.0F);
-        context.drawCenteredTextWithShadow(textRenderer, title, 0, 0, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.quit"), 0, 0, 0xFFFFFF);
         m.pop();
-        if (tab == 5) {
-            context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.quit_hint"),
-                    width / 2, cy - 22, 0xFFB0B0B0);
-        }
+        context.drawCenteredTextWithShadow(textRenderer, Text.translatable("menu.hoodedstranger.quit_hint"),
+                width / 2, cy - 22, 0xFFB0B0B0);
     }
 
     private void drawOnline(DrawContext context) {
@@ -403,7 +625,7 @@ public final class PauseMenuScreen extends Screen {
     }
 
     private boolean inMap(double mx, double my) {
-        return tab == 0 && mx >= left && mx < right && my >= contentTop && my < contentBottom;
+        return tab == 0 && entered && mx >= left && mx < right && my >= contentTop && my < contentBottom;
     }
 
     private double worldX(double mx) {
@@ -499,17 +721,35 @@ public final class PauseMenuScreen extends Screen {
         m.pop();
     }
 
+    private static void drawPlayerArrow(DrawContext context, float x, float y, float yaw) {
+        MatrixStack m = context.getMatrices();
+        m.push();
+        m.translate(x, y, 0.0F);
+        m.multiply(net.minecraft.util.math.RotationAxis.POSITIVE_Z.rotationDegrees(yaw + 180.0F));
+        for (int i = 0; i < 9; i++) {
+            int half = i / 2 + 1;
+            context.fill(-half - 1, -7 + i, half + 2, -6 + i, 0xFF000000);
+        }
+        for (int i = 0; i < 9; i++) {
+            int half = i / 2;
+            context.fill(-half, -7 + i, half + 1, -6 + i, 0xFFFFFFFF);
+        }
+        m.pop();
+    }
+
     // ------------------------------------------------------------ input
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) {
-            return true;
-        }
-        if (button == 0 && mouseY >= tabsY && mouseY < tabsY + tabsH) {
+        // tab bar: the first click shows the tab, the second one on the same tab opens it
+        if (button == 0 && mouseY >= tabsY && mouseY < tabsY + tabsH && mouseX >= left && mouseX < right) {
             for (int i = 0; i < TABS; i++) {
                 if (mouseX >= tabLeft(i) && mouseX < tabLeft(i + 1)) {
-                    select(i);
+                    if (i == tab) {
+                        enter();
+                    } else {
+                        select(i);
+                    }
                     return true;
                 }
             }
@@ -524,8 +764,18 @@ public final class PauseMenuScreen extends Screen {
                 return true;
             }
         }
+        if (!entered) {
+            return false;
+        }
+        if (tab == 1 && advScreen != null) {
+            float s = advScale();
+            return advScreen.mouseClicked((mouseX - advOx()) / s, (mouseY - advOy()) / s, button);
+        }
         if (inMap(mouseX, mouseY)) {
             if (button == 1) {
+                if (Waypoints.active) {
+                    play(HoodedStrangerMod.UI_BACK);
+                }
                 Waypoints.clear();
                 return true;
             }
@@ -533,6 +783,7 @@ public final class PauseMenuScreen extends Screen {
                 long now = Util.getMeasuringTimeMs();
                 if (now - lastClickTime < 400 && Math.abs(mouseX - lastClickX) < 6 && Math.abs(mouseY - lastClickY) < 6) {
                     Waypoints.set(worldX(mouseX), worldZ(mouseY));       // double click: marker + route
+                    play(HoodedStrangerMod.UI_MARKER);
                     lastClickTime = 0;
                     dragging = false;
                 } else {
@@ -544,17 +795,28 @@ public final class PauseMenuScreen extends Screen {
                 return true;
             }
         }
-        return false;
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         dragging = false;
-        return super.mouseReleased(mouseX, mouseY, button);
+        if (entered && tab == 1 && advScreen != null) {
+            float s = advScale();
+            return advScreen.mouseReleased((mouseX - advOx()) / s, (mouseY - advOy()) / s, button);
+        }
+        return entered && super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (!entered) {
+            return false;
+        }
+        if (tab == 1 && advScreen != null) {
+            float s = advScale();
+            return advScreen.mouseDragged((mouseX - advOx()) / s, (mouseY - advOy()) / s, button, dx / s, dy / s);
+        }
         if (dragging && button == 0 && tab == 0) {
             viewX -= dx / scale;
             viewZ -= dy / scale;
@@ -566,6 +828,13 @@ public final class PauseMenuScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        if (!entered) {
+            return false;
+        }
+        if (tab == 2) {
+            statsScroll -= (int) Math.signum(amount) * 3;
+            return true;
+        }
         if (inMap(mouseX, mouseY)) {
             double beforeX = worldX(mouseX);
             double beforeZ = worldZ(mouseY);
@@ -585,6 +854,11 @@ public final class PauseMenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && entered) {
+            entered = false;                          // back to the tab bar
+            play(HoodedStrangerMod.UI_BACK);
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_Q) {
             select(tab - 1);
             return true;
@@ -593,15 +867,19 @@ public final class PauseMenuScreen extends Screen {
             select(tab + 1);
             return true;
         }
+        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && !entered) {
+            enter();
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_TAB) {
             close();
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_SPACE && tab == 0 && mc.player != null) {
+        if (keyCode == GLFW.GLFW_KEY_SPACE && tab == 0 && entered && mc.player != null) {
             viewX = mc.player.getX();                 // back to the player
             viewZ = mc.player.getZ();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return entered && super.keyPressed(keyCode, scanCode, modifiers);
     }
 }
