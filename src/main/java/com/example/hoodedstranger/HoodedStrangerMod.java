@@ -1,8 +1,12 @@
 package com.example.hoodedstranger;
 
+import com.example.hoodedstranger.entity.BulletEntity;
 import com.example.hoodedstranger.entity.HoodedStrangerEntity;
+import com.example.hoodedstranger.item.GunItem;
+import com.example.hoodedstranger.item.KnifeItem;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
 import net.minecraft.entity.EntityDimensions;
@@ -10,30 +14,87 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.SpawnEggItem;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 
 public class HoodedStrangerMod implements ModInitializer {
     public static final String MOD_ID = "hoodedstranger";
+    public static final Identifier RELOAD_PACKET = id("reload");
+
+    public static Identifier id(String path) {
+        return new Identifier(MOD_ID, path);
+    }
+
+    private static SoundEvent sound(String name) {
+        return Registry.register(Registries.SOUND_EVENT, id(name), SoundEvent.of(id(name)));
+    }
+
+    private static <T extends Item> T item(String name, T item) {
+        return Registry.register(Registries.ITEM, id(name), item);
+    }
+
+    public static final SoundEvent REVOLVER_SHOT = sound("revolver_shot");
+    public static final SoundEvent RIFLE_SHOT = sound("rifle_shot");
+    public static final SoundEvent REVOLVER_RELOAD = sound("revolver_reload");
+    public static final SoundEvent RIFLE_RELOAD = sound("rifle_reload");
+    public static final SoundEvent EMPTY = sound("empty");
+    public static final SoundEvent KNIFE_DRAW = sound("knife_draw");
+    public static final SoundEvent KNIFE_SWING = sound("knife_swing");
+    public static final SoundEvent KNIFE_HIT = sound("knife_hit");
 
     public static final EntityType<HoodedStrangerEntity> HOODED_STRANGER = Registry.register(
             Registries.ENTITY_TYPE,
-            new Identifier(MOD_ID, "hooded_stranger"),
+            id("hooded_stranger"),
             FabricEntityTypeBuilder.<HoodedStrangerEntity>create(SpawnGroup.CREATURE, HoodedStrangerEntity::new)
                     .dimensions(EntityDimensions.fixed(0.6F, 1.95F))
                     .trackRangeChunks(8)
                     .build());
 
-    public static final Item SPAWN_EGG = Registry.register(
-            Registries.ITEM,
-            new Identifier(MOD_ID, "hooded_stranger_spawn_egg"),
+    public static final EntityType<BulletEntity> BULLET = Registry.register(
+            Registries.ENTITY_TYPE,
+            id("bullet"),
+            FabricEntityTypeBuilder.<BulletEntity>create(SpawnGroup.MISC, BulletEntity::new)
+                    .dimensions(EntityDimensions.fixed(0.1F, 0.1F))
+                    .trackRangeChunks(8)
+                    .trackedUpdateRate(20)
+                    .build());
+
+    public static final Item SPAWN_EGG = item("hooded_stranger_spawn_egg",
             new SpawnEggItem(HOODED_STRANGER, 0x24252B, 0xE4DDC4, new Item.Settings()));
+
+    public static final Item KNIFE = item("knife", new KnifeItem(new Item.Settings()));
+    public static final Item REVOLVER_AMMO = item("revolver_ammo", new Item(new Item.Settings()));
+    public static final Item RIFLE_AMMO = item("rifle_ammo", new Item(new Item.Settings()));
+
+    // damage, ticks between shots, magazine, reload ticks, bullet speed, spread, recoil (degrees), automatic
+    public static final GunItem REVOLVER = item("revolver", new GunItem(new Item.Settings().maxCount(1),
+            9.0F, 10, 6, 34, 3.5F, 0.6F, 6.0F, false, REVOLVER_AMMO, REVOLVER_SHOT, REVOLVER_RELOAD));
+    public static final GunItem M4A4 = item("m4a4", new GunItem(new Item.Settings().maxCount(1),
+            4.0F, 2, 30, 38, 3.6F, 1.8F, 1.3F, true, RIFLE_AMMO, RIFLE_SHOT, RIFLE_RELOAD));
 
     @Override
     public void onInitialize() {
         FabricDefaultAttributeRegistry.register(HOODED_STRANGER, HoodedStrangerEntity.createStrangerAttributes());
+
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.SPAWN_EGGS).register(entries -> entries.add(SPAWN_EGG));
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.COMBAT).register(entries -> {
+            entries.add(KNIFE);
+            entries.add(REVOLVER);
+            entries.add(M4A4);
+            entries.add(REVOLVER_AMMO);
+            entries.add(RIFLE_AMMO);
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(RELOAD_PACKET, (server, player, handler, buf, sender) ->
+                server.execute(() -> {
+                    ItemStack stack = player.getMainHandStack();
+                    if (stack.getItem() instanceof GunItem gun) {
+                        gun.startReload(player, stack);
+                    }
+                }));
     }
 }

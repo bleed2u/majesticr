@@ -3,13 +3,17 @@
   "id": "hoodedstranger",
   "version": "${version}",
   "name": "Hooded Stranger",
-  "description": "Neutral mob: calm until you hit him, then he draws a knife.",
+  "description": "Neutral hooded mob, his knife, a revolver and an M4A4.",
   "license": "All-Rights-Reserved",
   "icon": "assets/hoodedstranger/icon.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.example.hoodedstranger.HoodedStrangerMod"],
-    "client": ["com.example.hoodedstranger.client.HoodedStrangerClient"]
+    "main": [
+      "com.example.hoodedstranger.HoodedStrangerMod"
+    ],
+    "client": [
+      "com.example.hoodedstranger.client.HoodedStrangerClient"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.15.0",
@@ -17,5 +21,8 @@
     "java": ">=17",
     "fabric-api": "*",
     "geckolib": ">=4.4"
-  }
+  },
+  "mixins": [
+    "hoodedstranger.mixins.json"
+  ]
 }

@@ -1,4 +1,20 @@
 {
   "entity.hoodedstranger.hooded_stranger": "Hooded Stranger",
-  "item.hoodedstranger.hooded_stranger_spawn_egg": "Hooded Stranger Spawn Egg"
+  "item.hoodedstranger.hooded_stranger_spawn_egg": "Hooded Stranger Spawn Egg",
+  "item.hoodedstranger.knife": "Stranger's Knife",
+  "item.hoodedstranger.revolver": "Revolver",
+  "item.hoodedstranger.m4a4": "M4A4",
+  "item.hoodedstranger.revolver_ammo": "Revolver Ammo",
+  "item.hoodedstranger.rifle_ammo": "Rifle Ammo",
+  "entity.hoodedstranger.bullet": "Bullet",
+  "key.hoodedstranger.reload": "Reload weapon",
+  "category.hoodedstranger": "Hooded Stranger",
+  "subtitles.hoodedstranger.revolver_shot": "Revolver shot",
+  "subtitles.hoodedstranger.rifle_shot": "Rifle shot",
+  "subtitles.hoodedstranger.revolver_reload": "Revolver reloading",
+  "subtitles.hoodedstranger.rifle_reload": "Rifle reloading",
+  "subtitles.hoodedstranger.empty": "Empty click",
+  "subtitles.hoodedstranger.knife_draw": "Knife drawn",
+  "subtitles.hoodedstranger.knife_swing": "Knife swing",
+  "subtitles.hoodedstranger.knife_hit": "Knife hit"
 }

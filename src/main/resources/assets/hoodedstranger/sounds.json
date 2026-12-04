@@ -1,0 +1,50 @@
+{
+ "revolver_shot": {
+  "subtitle": "subtitles.hoodedstranger.revolver_shot",
+  "sounds": [
+   "hoodedstranger:revolver_shot"
+  ]
+ },
+ "rifle_shot": {
+  "subtitle": "subtitles.hoodedstranger.rifle_shot",
+  "sounds": [
+   "hoodedstranger:rifle_shot"
+  ]
+ },
+ "rifle_reload": {
+  "subtitle": "subtitles.hoodedstranger.rifle_reload",
+  "sounds": [
+   "hoodedstranger:rifle_reload"
+  ]
+ },
+ "revolver_reload": {
+  "subtitle": "subtitles.hoodedstranger.revolver_reload",
+  "sounds": [
+   "hoodedstranger:revolver_reload"
+  ]
+ },
+ "empty": {
+  "subtitle": "subtitles.hoodedstranger.empty",
+  "sounds": [
+   "hoodedstranger:empty"
+  ]
+ },
+ "knife_draw": {
+  "subtitle": "subtitles.hoodedstranger.knife_draw",
+  "sounds": [
+   "hoodedstranger:knife_draw"
+  ]
+ },
+ "knife_swing": {
+  "subtitle": "subtitles.hoodedstranger.knife_swing",
+  "sounds": [
+   "hoodedstranger:knife_swing"
+  ]
+ },
+ "knife_hit": {
+  "subtitle": "subtitles.hoodedstranger.knife_hit",
+  "sounds": [
+   "hoodedstranger:knife_hit"
+  ]
+ }
+}

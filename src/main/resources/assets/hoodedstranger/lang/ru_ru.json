@@ -1,4 +1,20 @@
 {
   "entity.hoodedstranger.hooded_stranger": "Незнакомец в капюшоне",
-  "item.hoodedstranger.hooded_stranger_spawn_egg": "Яйцо призыва незнакомца в капюшоне"
+  "item.hoodedstranger.hooded_stranger_spawn_egg": "Яйцо призыва незнакомца в капюшоне",
+  "item.hoodedstranger.knife": "Нож незнакомца",
+  "item.hoodedstranger.revolver": "Револьвер",
+  "item.hoodedstranger.m4a4": "M4A4",
+  "item.hoodedstranger.revolver_ammo": "Патроны для револьвера",
+  "item.hoodedstranger.rifle_ammo": "Патроны для M4A4",
+  "entity.hoodedstranger.bullet": "Пуля",
+  "key.hoodedstranger.reload": "Перезарядить оружие",
+  "category.hoodedstranger": "Hooded Stranger",
+  "subtitles.hoodedstranger.revolver_shot": "Выстрел из револьвера",
+  "subtitles.hoodedstranger.rifle_shot": "Выстрел из M4A4",
+  "subtitles.hoodedstranger.revolver_reload": "Перезарядка револьвера",
+  "subtitles.hoodedstranger.rifle_reload": "Перезарядка M4A4",
+  "subtitles.hoodedstranger.empty": "Щелчок пустого оружия",
+  "subtitles.hoodedstranger.knife_draw": "Достают нож",
+  "subtitles.hoodedstranger.knife_swing": "Взмах ножом",
+  "subtitles.hoodedstranger.knife_hit": "Удар ножом"
 }
