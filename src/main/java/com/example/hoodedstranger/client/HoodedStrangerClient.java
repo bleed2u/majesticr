@@ -55,6 +55,7 @@ public class HoodedStrangerClient implements ClientModInitializer {
             LocomotionAnimator.tick(client);
             CameraController.tick(client);
             MiniMap.tick(client);
+            AimZoom.tick(client);
             ShootInput.tick(client);
             alignBodyWithAim(client);
 

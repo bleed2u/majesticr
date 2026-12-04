@@ -1,5 +1,6 @@
 package com.example.hoodedstranger.mixin;
 
+import com.example.hoodedstranger.HoodedStrangerMod;
 import com.example.hoodedstranger.client.HudRenderer;
 import com.example.hoodedstranger.item.GunItem;
 import net.minecraft.client.MinecraftClient;
@@ -12,11 +13,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(InGameHud.class)
 public abstract class InGameHudMixin {
-    /** With a gun in the hand the normal crosshair is replaced by the mod's cross (drawn in HudRenderer). */
+    /** With a weapon in the hand the normal crosshair is replaced by the mod's dot (drawn in HudRenderer). */
     @Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true)
     private void hoodedstranger$noCrosshairWithGun(DrawContext context, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null && client.player.getMainHandStack().getItem() instanceof GunItem) {
+        if (client.player != null && (client.player.getMainHandStack().getItem() instanceof GunItem
+                || client.player.getMainHandStack().isOf(HoodedStrangerMod.KNIFE))) {
             ci.cancel();
         }
     }

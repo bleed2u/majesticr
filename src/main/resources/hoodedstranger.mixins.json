@@ -9,7 +9,8 @@
     "InGameHudMixin",
     "CameraMixin",
     "ChatHudMixin",
-    "MouseMixin"
+    "MouseMixin",
+    "GameRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

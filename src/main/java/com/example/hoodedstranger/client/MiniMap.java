@@ -1,6 +1,5 @@
 package com.example.hoodedstranger.client;
 
-import com.example.hoodedstranger.entity.HoodedStrangerEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.MapColor;
@@ -9,34 +8,36 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.GameRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.mob.HostileEntity;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkStatus;
+import org.joml.Matrix4f;
 
 /**
  * Rectangular top-down minimap (GTA V style: it turns with the player, "N" shows north, blips for enemies).
- * The terrain is sampled from the loaded chunks into a 128x128 texture, a few rows per tick, and swapped in when a
+ * The terrain is sampled from the loaded chunks into a 192x192 texture, a few rows per tick, and swapped in when a
  * full pass is done, so it is cheap and never shows half-updated frames.
  */
 public final class MiniMap {
-    private static final int TEX = 128;
-    private static final int ROWS_PER_TICK = 8;
+    private static final int TEX = 192;
+    private static final int ROWS_PER_TICK = 12;
     private static final Identifier TEXTURE_ID = new Identifier("hoodedstranger", "minimap");
 
     /** Gui pixels per block. */
-    public static float zoom = 1.0F;
+    public static float zoom = 1.25F;
 
     private static NativeImageBackedTexture texture;
     private static final int[] back = new int[TEX * TEX];
@@ -156,15 +157,23 @@ public final class MiniMap {
             if (r > 0 && c > 0 && waterDepth == 0) {
                 diff = ((h - heights[idx - TEX]) + (h - heights[idx - 1])) * 0.5F;
             }
-            float shade = MathHelper.clamp(0.90F + diff * 0.08F, 0.62F, 1.18F);
+            float shade = MathHelper.clamp(0.92F + diff * 0.09F, 0.60F, 1.20F);
             int rgb;
             if (waterDepth > 0) {
-                int water = MapColor.WATER_BLUE.color;
-                float mix = MathHelper.clamp(0.40F + waterDepth * 0.07F, 0.40F, 0.92F);
-                int floor = found == null ? water : found.color;
-                rgb = mixRgb(scale(floor, 0.65F), scale(water, 0.78F), mix);
+                // dark blue-grey water, darker where it is deep
+                float d = MathHelper.clamp(1.0F - waterDepth * 0.045F, 0.55F, 1.0F);
+                rgb = scale(0x34485C, d);
             } else {
-                rgb = scale(found.color, shade);
+                // GPS style: terrain becomes light-to-dark grey, with a faint cool tint
+                int cr = (found.color >> 16) & 255;
+                int cg = (found.color >> 8) & 255;
+                int cb = found.color & 255;
+                float lum = (0.30F * cr + 0.59F * cg + 0.11F * cb) / 255.0F;
+                float g = (0.20F + 0.60F * lum) * shade;
+                int gr = MathHelper.clamp((int) (g * 238.0F), 0, 255);
+                int gg = MathHelper.clamp((int) (g * 242.0F), 0, 255);
+                int gb = MathHelper.clamp((int) (g * 250.0F), 0, 255);
+                rgb = (gr << 16) | (gg << 8) | gb;
             }
             back[idx] = 0xFF000000 | ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);   // RGB -> ABGR
         }
@@ -186,93 +195,105 @@ public final class MiniMap {
 
     // ------------------------------------------------------------ drawing
 
+    private static final float TILT = 0.80F;         // vertical squash of the tilted map
+    private static final float DEPTH = 0.006F;       // perspective: farther ahead = smaller
+    private static final int CELL = 8;               // texels per mesh cell
+
+    /** Draws the map frame and the tilted, rotating terrain. No icons: only the map, the north mark and the arrow. */
     public static void render(DrawContext context, MinecraftClient client, int x, int y, int w, int h,
                               float tickDelta) {
         ClientPlayerEntity player = client.player;
         if (player == null || client.world == null) {
             return;
         }
-        // frame
-        context.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF0B0C0E);
-        context.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF8A8F98);
-        context.fill(x, y, x + w, y + h, 0xFF1A222C);
+        // frame: dark outline, light inner line (like the reference)
+        context.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF08090B);
+        context.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF9CA3AD);
+        context.fill(x, y, x + w, y + h, 0xFF171B21);
 
         float px = (float) MathHelper.lerp(tickDelta, player.prevX, player.getX());
         float pz = (float) MathHelper.lerp(tickDelta, player.prevZ, player.getZ());
         float yaw = player.getYaw(tickDelta);
-        float phi = -(yaw + 180.0F);                       // rotation that puts "forward" at the top, degrees
-        float rad = phi * MathHelper.RADIANS_PER_DEGREE;
+        float rad = -(yaw + 180.0F) * MathHelper.RADIANS_PER_DEGREE;   // forward goes to the top
         float cos = MathHelper.cos(rad);
         float sin = MathHelper.sin(rad);
         float cx = x + w / 2.0F;
-        float cy = y + h / 2.0F;
+        float cyPlayer = y + h * 0.70F;                                 // the player stands in the lower part
 
         context.enableScissor(x, y, x + w, y + h);
-
         if (ready && texture != null) {
-            float tx = px - shownX;                        // player position inside the texture, in texels
-            float tz = pz - shownZ;
-            MatrixStack m = context.getMatrices();
-            m.push();
-            m.translate(cx, cy, 0.0F);
-            m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(phi));
-            m.scale(zoom, zoom, 1.0F);
-            m.translate(-tx, -tz, 0.0F);
-            RenderSystem.enableBlend();
-            context.drawTexture(TEXTURE_ID, 0, 0, 0.0F, 0.0F, TEX, TEX, TEX, TEX);
-            m.pop();
+            drawTerrain(context, cx, cyPlayer, cos, sin, px - shownX, pz - shownZ);
+        }
+        // soft darkening at the far (top) edge, like a horizon
+        for (int i = 0; i < 10; i++) {
+            int alpha = (int) (150 * (1.0F - i / 10.0F) * (1.0F - i / 10.0F));
+            context.fill(x, y + i * 2, x + w, y + i * 2 + 2, (alpha << 24) | 0x0B0D10);
         }
 
-        // blips: hostile mobs red, strangers orange, other players blue
-        int drawn = 0;
-        for (Entity entity : client.world.getEntities()) {
-            if (entity == player || drawn > 80) {
-                continue;
-            }
-            int color;
-            if (entity instanceof HostileEntity) {
-                color = 0xFFE53935;
-            } else if (entity instanceof HoodedStrangerEntity) {
-                color = 0xFFFFA000;
-            } else if (entity instanceof PlayerEntity) {
-                color = 0xFF42A5F5;
-            } else {
-                continue;
-            }
-            float rx = (float) (MathHelper.lerp(tickDelta, entity.prevX, entity.getX()) - px);
-            float rz = (float) (MathHelper.lerp(tickDelta, entity.prevZ, entity.getZ()) - pz);
-            float sx = (rx * cos - rz * sin) * zoom;
-            float sy = (rx * sin + rz * cos) * zoom;
-            if (Math.abs(sx) > w / 2.0F - 2 || Math.abs(sy) > h / 2.0F - 2) {
-                continue;
-            }
-            int bx = Math.round(cx + sx);
-            int by = Math.round(cy + sy);
-            context.fill(bx - 2, by - 2, bx + 3, by + 3, 0xFF000000);
-            context.fill(bx - 1, by - 1, bx + 2, by + 2, color);
-            drawn++;
-        }
-
-        // player arrow (always points up)
+        // player arrow (white with a dark outline, always points up)
         int ax = Math.round(cx);
-        int ay = Math.round(cy);
-        for (int i = 0; i < 7; i++) {
+        int ay = Math.round(cyPlayer);
+        for (int i = 0; i < 8; i++) {
             int half = i / 2 + 1;
-            context.fill(ax - half - 1, ay - 5 + i, ax + half + 2, ay - 4 + i, 0xFF000000);
+            context.fill(ax - half - 1, ay - 6 + i, ax + half + 2, ay - 5 + i, 0xFF000000);
         }
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             int half = i / 2;
-            context.fill(ax - half, ay - 5 + i, ax + half + 1, ay - 4 + i, 0xFFFFFFFF);
+            context.fill(ax - half, ay - 6 + i, ax + half + 1, ay - 5 + i, 0xFFFFFFFF);
+        }
+        context.disableScissor();
+
+        // rounded top corners
+        int corner = 0xFF08090B;
+        for (int k = 0; k < 3; k++) {
+            int len = 3 - k;
+            context.fill(x - 2, y - 2 + k, x - 2 + len, y - 1 + k, corner);
+            context.fill(x + w + 2 - len, y - 2 + k, x + w + 2, y - 1 + k, corner);
         }
 
-        // north marker on the edge
+        // north mark: a small dark circle with "N" on the edge, moves around as you turn
         float nx = sin;
         float ny = -cos;
-        float limit = Math.min((w / 2.0F - 7.0F) / Math.max(Math.abs(nx), 0.001F),
-                (h / 2.0F - 7.0F) / Math.max(Math.abs(ny), 0.001F));
-        context.drawCenteredTextWithShadow(client.textRenderer, "N", Math.round(cx + nx * limit),
-                Math.round(cy + ny * limit) - 4, 0xFFFFFF);
+        float limit = Math.min((w / 2.0F - 9.0F) / Math.max(Math.abs(nx), 0.001F),
+                (h * 0.5F - 9.0F) / Math.max(Math.abs(ny), 0.001F));
+        int mx = Math.round(cx + nx * limit);
+        int my = Math.round(y + h / 2.0F + ny * limit);
+        context.fill(mx - 5, my - 4, mx + 6, my + 5, 0xFF000000);
+        context.fill(mx - 4, my - 5, mx + 5, my + 6, 0xFF000000);
+        context.fill(mx - 4, my - 4, mx + 5, my + 5, 0xFF2B3038);
+        context.drawCenteredTextWithShadow(client.textRenderer, "N", mx, my - 4, 0xFFFFFF);
+    }
 
-        context.disableScissor();
+    /** The terrain texture drawn as a grid of small quads put through a simple perspective, so the map looks tilted. */
+    private static void drawTerrain(DrawContext context, float cx, float cyPlayer, float cos, float sin,
+                                    float tx, float tz) {
+        Matrix4f matrix = context.getMatrices().peek().getPositionMatrix();
+        BufferBuilder buffer = Tessellator.getInstance().getBuffer();
+        RenderSystem.setShader(GameRenderer::getPositionTexProgram);
+        RenderSystem.setShaderTexture(0, TEXTURE_ID);
+        RenderSystem.enableBlend();
+        buffer.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE);
+        for (int r = 0; r < TEX; r += CELL) {
+            for (int c = 0; c < TEX; c += CELL) {
+                vertex(buffer, matrix, c, r, cx, cyPlayer, cos, sin, tx, tz);
+                vertex(buffer, matrix, c, r + CELL, cx, cyPlayer, cos, sin, tx, tz);
+                vertex(buffer, matrix, c + CELL, r + CELL, cx, cyPlayer, cos, sin, tx, tz);
+                vertex(buffer, matrix, c + CELL, r, cx, cyPlayer, cos, sin, tx, tz);
+            }
+        }
+        BufferRenderer.drawWithGlobalProgram(buffer.end());
+    }
+
+    private static void vertex(BufferBuilder buffer, Matrix4f matrix, int c, int r, float cx, float cyPlayer,
+                               float cos, float sin, float tx, float tz) {
+        float dx = c - tx;                       // blocks east of the player
+        float dz = r - tz;                       // blocks south of the player
+        float sx = dx * cos - dz * sin;          // rotated so that "forward" is up
+        float sy = dx * sin + dz * cos;          // down on screen
+        float ahead = -sy;
+        float depth = Math.max(0.3F, 1.0F + DEPTH * ahead);
+        float screenX = cx + sx * zoom / depth;
+        float screenY = cyPlayer - ahead * zoom * TILT / depth;
+        buffer.vertex(matrix, screenX, screenY, 0.0F).texture(c / (float) TEX, r / (float) TEX).next();
     }
 }

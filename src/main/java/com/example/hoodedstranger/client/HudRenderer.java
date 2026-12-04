@@ -20,10 +20,10 @@ public final class HudRenderer {
     private static final int MARGIN = 8;
     private static final int MAP_W = 112;
     private static final int MAP_H = 74;
-    private static final int BAR_H = 6;
+    private static final int BAR_H = 5;
     private static final int THIN_H = 3;
     /** Height of everything that is drawn in the corner (used to lift the chat above it). */
-    private static final int TOTAL_H = MAP_H + 4 + BAR_H + 3 + BAR_H + 3 + THIN_H;
+    private static final int TOTAL_H = MAP_H + 4 + BAR_H + 1 + BAR_H + 1 + THIN_H;
 
     private HudRenderer() {
     }
@@ -63,45 +63,47 @@ public final class HudRenderer {
 
         MiniMap.render(context, client, x, y, MAP_W, MAP_H, tickDelta);
 
-        int by = y + MAP_H + 4;
+        // the bars sit directly under the map frame, as wide as the frame (health first, then armor)
+        int by = y + MAP_H + 2;
+        int bx = x - 2;
+        int bw = MAP_W + 4;
         boolean bars = client.interactionManager != null && client.interactionManager.hasStatusBars();
         if (!bars) {
             return;
         }
         float maxHealth = Math.max(1.0F, player.getMaxHealth());
-        float health = player.getHealth();
-        float healthFrac = health / maxHealth;
-        int healthColor = 0xFF4CB84F;
+        float healthFrac = player.getHealth() / maxHealth;
+        int healthColor = 0xFF4E9B58;
         if (healthFrac < 0.3F) {
             float pulse = 0.5F + 0.5F * MathHelper.sin((player.age + tickDelta) * 0.5F);
-            healthColor = blend(0xFFD32F2F, 0xFFFF8A80, pulse);
+            healthColor = blend(0xFFB83030, 0xFFFF7A70, pulse);
         }
-        bar(context, x, by, MAP_W, BAR_H, healthFrac, healthColor, 0xFF1B2A1C);
+        bar(context, bx, by, bw, BAR_H, healthFrac, healthColor, 0xFF1C2B1E);
         float absorption = player.getAbsorptionAmount();
         if (absorption > 0.0F) {
-            int gold = Math.round(MAP_W * MathHelper.clamp(absorption / maxHealth, 0.0F, 1.0F));
-            context.fill(x, by + BAR_H - 2, x + gold, by + BAR_H, 0xFFFFD54F);
+            int gold = Math.round(bw * MathHelper.clamp(absorption / maxHealth, 0.0F, 1.0F));
+            context.fill(bx, by + BAR_H - 2, bx + gold, by + BAR_H, 0xFFFFD54F);
         }
 
-        by += BAR_H + 3;
-        bar(context, x, by, MAP_W, BAR_H, player.getArmor() / 20.0F, 0xFF4F8FE0, 0xFF1A2230);
+        by += BAR_H + 1;
+        bar(context, bx, by, bw, BAR_H, player.getArmor() / 20.0F, 0xFF4A86C8, 0xFF1A2432);
 
-        by += BAR_H + 3;
-        bar(context, x, by, MAP_W, THIN_H, player.getHungerManager().getFoodLevel() / 20.0F, 0xFFE0A030, 0xFF2A2214);
+        by += BAR_H + 1;
+        bar(context, bx, by, bw, THIN_H, player.getHungerManager().getFoodLevel() / 20.0F, 0xFFD9962B, 0xFF2A2214);
         if (player.getAir() < player.getMaxAir()) {
-            bar(context, x, y - 7, MAP_W, THIN_H,
+            bar(context, bx, y - 8, bw, THIN_H,
                     Math.max(0, player.getAir()) / (float) player.getMaxAir(), 0xFF7FD6FF, 0xFF16303A);
         }
     }
 
+    /** A flat bar without its own outline (the bars touch each other and the map frame). */
     private static void bar(DrawContext context, int x, int y, int w, int h, float fraction, int fill, int background) {
-        context.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF000000);
         context.fill(x, y, x + w, y + h, background);
         int filled = Math.round(w * MathHelper.clamp(fraction, 0.0F, 1.0F));
         if (filled > 0) {
             context.fill(x, y, x + filled, y + h, fill);
             if (h >= 4) {
-                context.fill(x, y, x + filled, y + 1, blend(fill, 0xFFFFFFFF, 0.35F));
+                context.fill(x, y, x + filled, y + 1, blend(fill, 0xFFFFFFFF, 0.30F));
             }
         }
     }
@@ -120,34 +122,18 @@ public final class HudRenderer {
         context.drawTextWithShadow(client.textRenderer, text, x, y, 0xFFFFFF);
     }
 
-    /**
-     * Guns: a small cross that opens a little when moving or shooting (first and third person). Knife in third
-     * person: a dot, because vanilla hides its crosshair there.
-     */
+    /** Gun, revolver and knife, in first and in third person: a plain dot (vanilla hides its crosshair in 3rd person). */
     private static void drawCrosshair(DrawContext context, MinecraftClient client, ClientPlayerEntity player,
                                       ItemStack stack) {
         if (player.isSpectator() || client.currentScreen != null) {
             return;
         }
-        boolean first = client.options.getPerspective().isFirstPerson();
+        if (!(stack.getItem() instanceof GunItem) && !stack.isOf(HoodedStrangerMod.KNIFE)) {
+            return;
+        }
         int cx = context.getScaledWindowWidth() / 2;
         int cy = context.getScaledWindowHeight() / 2;
-        if (stack.getItem() instanceof GunItem) {
-            float tickDelta = client.getTickDelta();
-            float open = 3.0F + 6.0F * WeaponAnimations.kick(player, tickDelta)
-                    + 3.0F * WeaponAnimations.moveBlend(player, tickDelta);
-            int gap = Math.round(open);
-            int color = 0xFFFFFFFF;
-            int shadow = 0x90000000;
-            // four short ticks with a dark outline, plus the centre dot
-            tick(context, cx - gap - 4, cy, cx - gap, cy + 1, color, shadow);
-            tick(context, cx + gap, cy, cx + gap + 4, cy + 1, color, shadow);
-            tick(context, cx, cy - gap - 4, cx + 1, cy - gap, color, shadow);
-            tick(context, cx, cy + gap, cx + 1, cy + gap + 4, color, shadow);
-            tick(context, cx, cy, cx + 1, cy + 1, color, shadow);
-        } else if (!first && stack.isOf(HoodedStrangerMod.KNIFE)) {
-            tick(context, cx, cy, cx + 1, cy + 1, 0xFFFFFFFF, 0x90000000);
-        }
+        tick(context, cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFFFFFF, 0x90000000);
     }
 
     private static void tick(DrawContext context, int x1, int y1, int x2, int y2, int color, int shadow) {
