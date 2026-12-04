@@ -1,6 +1,5 @@
 package com.example.hoodedstranger.mixin;
 
-import com.example.hoodedstranger.HoodedStrangerMod;
 import com.example.hoodedstranger.client.WeaponAnimations;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.feature.HeldItemFeatureRenderer;
@@ -17,13 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HeldItemFeatureRenderer.class)
 public abstract class HeldItemFeatureRendererMixin {
-    /** The knife only appears in the hand once the hand has reached behind the back. */
+    /** The knife / gun only appears in the hand once the hand has reached for it (behind the back, chest, shoulder). */
     @Inject(method = "renderItem", at = @At("HEAD"), cancellable = true)
-    private void hoodedstranger$hideKnife(LivingEntity entity, ItemStack stack, ModelTransformationMode mode, Arm arm,
-                                          MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light,
-                                          CallbackInfo ci) {
+    private void hoodedstranger$hideWhileDrawing(LivingEntity entity, ItemStack stack, ModelTransformationMode mode,
+                                                 Arm arm, MatrixStack matrices, VertexConsumerProvider vertexConsumers,
+                                                 int light, CallbackInfo ci) {
         if (entity instanceof PlayerEntity player && arm == player.getMainArm()
-                && stack.isOf(HoodedStrangerMod.KNIFE) && WeaponAnimations.isKnifeStillBehindBack(player)) {
+                && WeaponAnimations.isHeldItemHidden(player, stack)) {
             ci.cancel();
         }
     }

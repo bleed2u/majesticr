@@ -63,6 +63,15 @@ public class GunItem extends Item implements FabricItem {
         this.reloadSound = reloadSound;
     }
 
+    /**
+     * Where the barrel ends, relative to the eyes: right, down, forward (blocks). Bullets and smoke start here.
+     * Must agree with the first-person gun position in FirstPersonWeaponRenderer, otherwise tracers leave
+     * from the wrong place.
+     */
+    public Vec3d muzzleOffset() {
+        return this.automatic ? new Vec3d(0.20, 0.16, 1.30) : new Vec3d(0.20, 0.12, 1.13);
+    }
+
     public float getRecoil() {
         return this.recoil;
     }
@@ -149,14 +158,17 @@ public class GunItem extends Item implements FabricItem {
         Vec3d look = user.getRotationVec(1.0F);
         Vec3d right = look.crossProduct(new Vec3d(0.0, 1.0, 0.0));
         right = right.lengthSquared() < 1.0E-4 ? new Vec3d(1.0, 0.0, 0.0) : right.normalize();
+        Vec3d up = right.crossProduct(look).normalize();
 
-        // Start slightly right of and below the eyes so the tracer is visible in first person.
-        Vec3d muzzle = eye.add(look.multiply(0.25)).add(right.multiply(0.2)).add(0.0, -0.15, 0.0);
+        // The barrel end as seen in first person: right of, below and in front of the eyes.
+        Vec3d offset = muzzleOffset();
+        Vec3d muzzle = eye.add(look.multiply(offset.z)).add(right.multiply(offset.x)).add(up.multiply(-offset.y));
         HitResult blocked = world.raycast(new RaycastContext(eye, muzzle,
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, user));
         if (blocked.getType() != HitResult.Type.MISS) {
-            muzzle = eye;
+            muzzle = eye;   // gun is inside a wall: shoot from the eyes
         }
+        // The shot still goes where the crosshair points.
         Vec3d direction = eye.add(look.multiply(40.0)).subtract(muzzle).normalize();
 
         BulletEntity bullet = new BulletEntity(world, user, this.damage);
@@ -165,8 +177,7 @@ public class GunItem extends Item implements FabricItem {
         world.spawnEntity(bullet);
 
         if (world instanceof ServerWorld serverWorld) {
-            Vec3d smoke = eye.add(look.multiply(1.1)).add(right.multiply(0.25)).add(0.0, -0.2, 0.0);
-            serverWorld.spawnParticles(ParticleTypes.SMOKE, smoke.x, smoke.y, smoke.z, 3, 0.03, 0.03, 0.03, 0.01);
+            serverWorld.spawnParticles(ParticleTypes.SMOKE, muzzle.x, muzzle.y, muzzle.z, 3, 0.03, 0.03, 0.03, 0.01);
         }
         playAt(world, user, this.shotSound, 2.5F, 0.95F + world.random.nextFloat() * 0.1F);
 

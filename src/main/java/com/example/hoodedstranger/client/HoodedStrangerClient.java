@@ -17,6 +17,7 @@ import org.lwjgl.glfw.GLFW;
 
 public class HoodedStrangerClient implements ClientModInitializer {
     private static KeyBinding reloadKey;
+    private static KeyBinding whistleKey;
 
     @Override
     public void onInitializeClient() {
@@ -26,10 +27,25 @@ public class HoodedStrangerClient implements ClientModInitializer {
         reloadKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.hoodedstranger.reload",
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.hoodedstranger"));
 
+        whistleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.hoodedstranger.whistle",
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "category.hoodedstranger"));
+
         GunItem.clientShotListener = WeaponAnimations::onShot;
+
+        // The server tells every nearby client who whistles, so everybody sees the animation.
+        ClientPlayNetworking.registerGlobalReceiver(HoodedStrangerMod.WHISTLE_ANIM_PACKET,
+                (client, handler, buf, responseSender) -> {
+                    int entityId = buf.readInt();
+                    client.execute(() -> WeaponAnimations.onWhistle(entityId));
+                });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             WeaponAnimations.tick(client);
+            while (whistleKey.wasPressed()) {
+                if (client.player != null && !client.player.isSpectator()) {
+                    ClientPlayNetworking.send(HoodedStrangerMod.WHISTLE_PACKET, PacketByteBufs.empty());
+                }
+            }
             while (reloadKey.wasPressed()) {
                 if (client.player != null && client.player.getMainHandStack().getItem() instanceof GunItem) {
                     ClientPlayNetworking.send(HoodedStrangerMod.RELOAD_PACKET, PacketByteBufs.empty());
@@ -49,6 +65,14 @@ public class HoodedStrangerClient implements ClientModInitializer {
                 int x = context.getScaledWindowWidth() / 2 + 100;
                 int y = context.getScaledWindowHeight() - 16;
                 context.drawTextWithShadow(client.textRenderer, text, x, y, 0xFFFFFF);
+
+                // Small white dot instead of the normal crosshair (the vanilla one is cancelled by InGameHudMixin).
+                if (client.options.getPerspective().isFirstPerson() && !client.player.isSpectator()) {
+                    int cx = context.getScaledWindowWidth() / 2;
+                    int cy = context.getScaledWindowHeight() / 2;
+                    context.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0x80000000);   // faint dark outline
+                    context.fill(cx, cy, cx + 1, cy + 1, 0xFFFFFFFF);
+                }
             }
         });
     }

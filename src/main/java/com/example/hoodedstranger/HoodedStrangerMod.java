@@ -6,6 +6,8 @@ import com.example.hoodedstranger.item.GunItem;
 import com.example.hoodedstranger.item.KnifeItem;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
@@ -18,12 +20,27 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.SpawnEggItem;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 public class HoodedStrangerMod implements ModInitializer {
     public static final String MOD_ID = "hoodedstranger";
     public static final Identifier RELOAD_PACKET = id("reload");
+    /** Client -> server: the player pressed the whistle key. */
+    public static final Identifier WHISTLE_PACKET = id("whistle");
+    /** Server -> clients: this player (entity id) is whistling, start the animation. */
+    public static final Identifier WHISTLE_ANIM_PACKET = id("whistle_anim");
+    private static final int WHISTLE_COOLDOWN_TICKS = 50;
+    private static final Map<UUID, Long> LAST_WHISTLE = new HashMap<>();
 
     public static Identifier id(String path) {
         return new Identifier(MOD_ID, path);
@@ -45,6 +62,7 @@ public class HoodedStrangerMod implements ModInitializer {
     public static final SoundEvent KNIFE_DRAW = sound("knife_draw");
     public static final SoundEvent KNIFE_SWING = sound("knife_swing");
     public static final SoundEvent KNIFE_HIT = sound("knife_hit");
+    public static final SoundEvent WHISTLE = sound("whistle");
 
     public static final EntityType<HoodedStrangerEntity> HOODED_STRANGER = Registry.register(
             Registries.ENTITY_TYPE,
@@ -96,5 +114,32 @@ public class HoodedStrangerMod implements ModInitializer {
                         gun.startReload(player, stack);
                     }
                 }));
+
+        ServerPlayNetworking.registerGlobalReceiver(WHISTLE_PACKET, (server, player, handler, buf, sender) ->
+                server.execute(() -> whistle(player)));
+    }
+
+    /** Server side of the whistle: sound for everybody nearby, and the animation for everyone who can see the player. */
+    private static void whistle(ServerPlayerEntity player) {
+        if (player.isSpectator() || !player.isAlive()) {
+            return;
+        }
+        long now = player.getWorld().getTime();
+        Long last = LAST_WHISTLE.get(player.getUuid());
+        if (last != null && now - last < WHISTLE_COOLDOWN_TICKS) {
+            return;
+        }
+        LAST_WHISTLE.put(player.getUuid(), now);
+
+        player.getWorld().playSound(null, player.getX(), player.getEyeY(), player.getZ(), WHISTLE,
+                SoundCategory.PLAYERS, 2.0F, 1.0F);
+
+        Set<ServerPlayerEntity> viewers = new HashSet<>(PlayerLookup.tracking(player));
+        viewers.add(player);
+        for (ServerPlayerEntity viewer : viewers) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeInt(player.getId());
+            ServerPlayNetworking.send(viewer, WHISTLE_ANIM_PACKET, buf);
+        }
     }
 }

@@ -16,5 +16,7 @@
   "subtitles.hoodedstranger.empty": "Щелчок пустого оружия",
   "subtitles.hoodedstranger.knife_draw": "Достают нож",
   "subtitles.hoodedstranger.knife_swing": "Взмах ножом",
-  "subtitles.hoodedstranger.knife_hit": "Удар ножом"
+  "subtitles.hoodedstranger.knife_hit": "Удар ножом",
+  "key.hoodedstranger.whistle": "Свистнуть",
+  "subtitles.hoodedstranger.whistle": "Свист"
 }

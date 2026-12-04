@@ -4,41 +4,54 @@ import com.example.hoodedstranger.HoodedStrangerMod;
 import com.example.hoodedstranger.item.GunItem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Client-side knife and gun animations for players, in third and first person.
- * Times are in ticks. The knife keyframes follow the stranger's own animations.
+ * Client-side animation state and third-person arm poses for the knife, the guns and the whistle.
+ * The first-person side lives in {@link FirstPersonWeaponRenderer} and reads the timings from here.
+ * All times are in ticks.
  */
 public final class WeaponAnimations {
     private static final int NEVER = -100000;
 
+    static final int REVOLVER_DRAW_TICKS = 14;
+    static final int RIFLE_DRAW_TICKS = 18;
+    static final int HOLSTER_TICKS = 12;
+    public static final int WHISTLE_TICKS = 36;
+
+    /** Set while PlayerEntityRenderer draws a first-person arm: the third-person pose must not touch the model then. */
+    static boolean suppressPose;
+
     private static final class State {
         boolean knife;
+        boolean gun;
+        boolean gunAuto;
         boolean swinging;
         int swingTicks;
         int drawStart = NEVER;
         int sheatheStart = NEVER;
+        int sheatheKind;          // 0 knife, 1 revolver, 2 rifle: what was just put away
         int stabStart = NEVER;
         int shotAt = NEVER;
         float shotStrength;
+        int whistleStart = NEVER;
+        float sprint, prevSprint; // 0..1, smoothed
+        float move, prevMove;     // 0..1, smoothed
     }
 
     private static final Map<PlayerEntity, State> STATES = new WeakHashMap<>();
     private static float pendingPitch;
     private static float pendingYaw;
 
-    // right arm: pitch, yaw, roll in degrees
+    // ---- knife keyframes (right arm: pitch, yaw, roll in degrees) ----
     private static final float[] REST = {0, 0, 5};
     private static final float[] BACK = {40, 0, -24};
     private static final float[] SWING = {10, 0, 38};
@@ -52,6 +65,35 @@ public final class WeaponAnimations {
     private static final float[][] SHEATHE_KEYS = {READY, SWING, BACK, BACK, REST};
     private static final float[] STAB_TIMES = {0, 2.4F, 4.8F, 6.4F, 11};
     private static final float[][] STAB_KEYS = {READY, WIND, HIT, HIT, READY};
+
+    // ---- gun draw: where the hand goes first (radians) ----
+    // revolver: hand reaches across the chest, into the jacket
+    private static final float REV_HIDE_PITCH = -60.0F * MathHelper.RADIANS_PER_DEGREE;
+    private static final float REV_HIDE_YAW = -55.0F * MathHelper.RADIANS_PER_DEGREE;   // times mirror
+    private static final float REV_HIDE_ROLL = 0.0F;
+    // rifle: hand reaches up and back over the shoulder
+    private static final float RIF_HIDE_PITCH = 145.0F * MathHelper.RADIANS_PER_DEGREE;
+    private static final float RIF_HIDE_YAW = 0.0F;
+    private static final float RIF_HIDE_ROLL = -10.0F * MathHelper.RADIANS_PER_DEGREE;  // times mirror
+
+    // ---- gun reload (third person). Columns: main arm lower, main arm inward, off arm lower, off arm inward (radians) ----
+    private static final float[] RELOAD_TIMES = {0, 0.15F, 0.35F, 0.55F, 0.75F, 0.9F, 1};
+    private static final float[][] RIFLE_RELOAD = {
+            {0, 0, 0, 0},
+            {0.45F, 0.10F, 0.55F, 0.25F},
+            {0.50F, 0.12F, 0.95F, 0.35F},
+            {0.50F, 0.12F, 0.95F, 0.10F},
+            {0.40F, 0.10F, 0.55F, 0.25F},
+            {0.10F, 0.02F, 0.20F, 0.05F},
+            {0, 0, 0, 0}};
+    private static final float[][] REVOLVER_RELOAD = {
+            {0, 0, 0, 0},
+            {0.30F, 0.20F, 0.50F, 0.30F},
+            {0.45F, 0.35F, 0.70F, 0.40F},
+            {0.45F, 0.35F, 0.70F, 0.40F},
+            {0.35F, 0.25F, 0.50F, 0.30F},
+            {0.10F, 0.05F, 0.15F, 0.05F},
+            {0, 0, 0, 0}};
 
     private WeaponAnimations() {
     }
@@ -70,24 +112,51 @@ public final class WeaponAnimations {
         }
         for (PlayerEntity player : client.world.getPlayers()) {
             State state = STATES.computeIfAbsent(player, p -> new State());
-            boolean knife = player.getMainHandStack().isOf(HoodedStrangerMod.KNIFE);
+            ItemStack main = player.getMainHandStack();
+            boolean knife = main.isOf(HoodedStrangerMod.KNIFE);
+            boolean gun = main.getItem() instanceof GunItem;
+            boolean auto = gun && ((GunItem) main.getItem()).isAutomatic();
+
             if (knife && !state.knife) {
                 state.drawStart = player.age;
                 state.sheatheStart = NEVER;
-                play(client, player, true);
+                play(client, player, HoodedStrangerMod.KNIFE_DRAW, 0.8F, 1.0F);
             } else if (!knife && state.knife) {
                 state.sheatheStart = player.age;
+                state.sheatheKind = 0;
                 state.stabStart = NEVER;
             }
             state.knife = knife;
 
+            if (gun && (!state.gun || auto != state.gunAuto)) {
+                state.drawStart = player.age;
+                state.sheatheStart = NEVER;
+                play(client, player, HoodedStrangerMod.KNIFE_DRAW, 0.45F, auto ? 0.6F : 0.8F);
+            } else if (!gun && state.gun) {
+                state.sheatheStart = player.age;
+                state.sheatheKind = state.gunAuto ? 2 : 1;
+            }
+            state.gun = gun;
+            state.gunAuto = auto;
+
             boolean newSwing = player.handSwinging && (!state.swinging || player.handSwingTicks < state.swingTicks);
             if (knife && newSwing) {
                 state.stabStart = player.age;
-                play(client, player, false);
+                play(client, player, HoodedStrangerMod.KNIFE_SWING, 0.8F, 1.0F);
             }
             state.swinging = player.handSwinging;
             state.swingTicks = player.handSwingTicks;
+
+            // smoothed movement, for the low-ready pose and the weapon sway
+            double dx = player.getX() - player.prevX;
+            double dz = player.getZ() - player.prevZ;
+            float speed = (float) Math.sqrt(dx * dx + dz * dz);
+            float moving = MathHelper.clamp(speed / 0.12F, 0.0F, 1.0F);
+            float sprintTarget = player.isSprinting() && moving > 0.5F ? 1.0F : 0.0F;
+            state.prevSprint = state.sprint;
+            state.prevMove = state.move;
+            state.sprint += (sprintTarget - state.sprint) * 0.25F;
+            state.move += (moving - state.move) * 0.25F;
         }
 
         // Recoil: kick the camera up over a few ticks instead of all at once.
@@ -101,10 +170,10 @@ public final class WeaponAnimations {
         }
     }
 
-    private static void play(MinecraftClient client, PlayerEntity player, boolean draw) {
-        client.world.playSound(player.getX(), player.getY() + 1.2, player.getZ(),
-                draw ? HoodedStrangerMod.KNIFE_DRAW : HoodedStrangerMod.KNIFE_SWING,
-                SoundCategory.PLAYERS, 0.8F, 1.0F, false);
+    private static void play(MinecraftClient client, PlayerEntity player, net.minecraft.sound.SoundEvent sound,
+                             float volume, float pitch) {
+        client.world.playSound(player.getX(), player.getY() + 1.2, player.getZ(), sound,
+                SoundCategory.PLAYERS, volume, pitch, false);
     }
 
     public static void onShot(LivingEntity user, GunItem gun) {
@@ -120,37 +189,66 @@ public final class WeaponAnimations {
         }
     }
 
+    /** Called when the server says a player whistled (any player in range, including the local one). */
+    public static void onWhistle(int entityId) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world != null && client.world.getEntityById(entityId) instanceof PlayerEntity player) {
+            STATES.computeIfAbsent(player, p -> new State()).whistleStart = player.age;
+        }
+    }
+
     // ------------------------------------------------------------ helpers
 
-    private static float smooth(float t) {
+    static float smooth(float t) {
         t = MathHelper.clamp(t, 0.0F, 1.0F);
         return t * t * (3.0F - 2.0F * t);
     }
 
-    private static float[] sample(float time, float[] times, float[][] keys) {
+    /** Smooth keyframe interpolation of any number of channels. */
+    static float[] sampleN(float time, float[] times, float[][] keys) {
+        int dims = keys[0].length;
         for (int i = 1; i < times.length; i++) {
             if (time <= times[i]) {
                 float k = smooth((time - times[i - 1]) / (times[i] - times[i - 1]));
-                float[] out = new float[3];
-                for (int j = 0; j < 3; j++) {
+                float[] out = new float[dims];
+                for (int j = 0; j < dims; j++) {
                     out[j] = MathHelper.lerp(k, keys[i - 1][j], keys[i][j]);
                 }
                 return out;
             }
         }
-        return keys[keys.length - 1];
+        return keys[keys.length - 1].clone();
     }
 
-    /** 1 right after a shot, fading to 0. */
+    // ---- timings shared with the first-person renderer ----
+
+    /** 0 at the start of the draw, 1 when the gun is up. */
+    static float drawProgress(PlayerEntity player, float tickDelta, boolean auto) {
+        State state = STATES.get(player);
+        return state == null ? 1.0F : drawProgress(state, player, tickDelta, auto);
+    }
+
+    private static float drawProgress(State state, PlayerEntity player, float tickDelta, boolean auto) {
+        float ticks = auto ? RIFLE_DRAW_TICKS : REVOLVER_DRAW_TICKS;
+        return MathHelper.clamp((player.age - state.drawStart + tickDelta) / ticks, 0.0F, 1.0F);
+    }
+
+    /** 1 right after a shot, then a quick snap back that settles smoothly. */
+    static float kick(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 0.0F : kick(player, state, tickDelta);
+    }
+
     private static float kick(PlayerEntity player, State state, float tickDelta) {
         float since = player.age - state.shotAt + tickDelta;
-        if (since < 0 || since > 6) {
+        if (since < 0 || since > 10) {
             return 0;
         }
-        return (1.0F - since / 6.0F) * state.shotStrength;
+        float curve = since < 0.9F ? smooth(since / 0.9F) : (float) Math.exp(-(since - 0.9F) * 0.55F);
+        return curve * state.shotStrength;
     }
 
-    private static float reloadProgress(PlayerEntity player, ItemStack stack, GunItem gun, float tickDelta) {
+    static float reloadProgress(PlayerEntity player, ItemStack stack, GunItem gun, float tickDelta) {
         if (!GunItem.isReloading(stack)) {
             return 0;
         }
@@ -158,15 +256,68 @@ public final class WeaponAnimations {
         return MathHelper.clamp(1.0F - left / gun.getReloadTicks(), 0.0F, 1.0F);
     }
 
-    public static boolean isKnifeStillBehindBack(PlayerEntity player) {
+    static float sprintBlend(PlayerEntity player, float tickDelta) {
         State state = STATES.get(player);
-        return state != null && player.age - state.drawStart < 8;
+        return state == null ? 0.0F : sprintBlend(state, tickDelta);
+    }
+
+    private static float sprintBlend(State state, float tickDelta) {
+        return MathHelper.lerp(tickDelta, state.prevSprint, state.sprint);
+    }
+
+    static float moveBlend(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 0.0F : MathHelper.lerp(tickDelta, state.prevMove, state.move);
+    }
+
+    /** 0 = not whistling, 1 = hand fully at the mouth. */
+    static float whistleWeight(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 0.0F : whistleWeight(state, player, tickDelta);
+    }
+
+    private static float whistleWeight(State state, PlayerEntity player, float tickDelta) {
+        float t = player.age - state.whistleStart + tickDelta;
+        if (t < 0 || t >= WHISTLE_TICKS) {
+            return 0.0F;
+        }
+        return smooth(t / 5.0F) * (1.0F - smooth((t - (WHISTLE_TICKS - 6)) / 6.0F));
+    }
+
+    /** Ticks since the whistle began (for small hand movements), or 0. */
+    static float whistleTime(PlayerEntity player, float tickDelta) {
+        State state = STATES.get(player);
+        return state == null ? 0.0F : Math.max(0.0F, player.age - state.whistleStart + tickDelta);
+    }
+
+    public static boolean isWhistling(PlayerEntity player) {
+        State state = STATES.get(player);
+        return state != null && player.age - state.whistleStart < WHISTLE_TICKS;
+    }
+
+    /** Third person: the item is not drawn while the hand is still reaching for it. */
+    public static boolean isHeldItemHidden(PlayerEntity player, ItemStack stack) {
+        State state = STATES.get(player);
+        if (state == null) {
+            return false;
+        }
+        int since = player.age - state.drawStart;
+        if (stack.isOf(HoodedStrangerMod.KNIFE)) {
+            return since < 8;
+        }
+        if (stack.getItem() instanceof GunItem gun) {
+            return since < (gun.isAutomatic() ? 7 : 5);
+        }
+        return false;
     }
 
     // ------------------------------------------------------------ third person
 
-    public static void poseArms(PlayerEntity player, ModelPart head, ModelPart rightArm, ModelPart leftArm,
-                                float tickDelta) {
+    public static void poseArms(PlayerEntity player, ModelPart head, ModelPart body, ModelPart rightArm,
+                                ModelPart leftArm, float limbAngle, float limbDistance, float tickDelta) {
+        if (suppressPose) {
+            return;
+        }
         State state = STATES.get(player);
         if (state == null) {
             return;
@@ -178,88 +329,195 @@ public final class WeaponAnimations {
         ItemStack stack = player.getMainHandStack();
 
         if (stack.getItem() instanceof GunItem gun) {
-            float recoil = kick(player, state, tickDelta);
-            float reload = reloadProgress(player, stack, gun, tickDelta);
-            if (reload > 0) {
-                float busy = MathHelper.sin(reload * (float) Math.PI);
-                main.pitch = -0.9F;
-                main.yaw = -0.25F * mirror;
-                off.pitch = -1.0F - 0.3F * busy * MathHelper.sin(reload * 25.0F);
-                off.yaw = 0.65F * mirror;
-                return;
-            }
-            main.pitch = -MathHelper.HALF_PI + head.pitch - 0.3F * recoil;
-            main.yaw = head.yaw - 0.08F * mirror;
-            main.roll = 0;
-            if (gun.isAutomatic()) {
-                off.pitch = -MathHelper.HALF_PI + head.pitch - 0.15F * recoil;
-                off.yaw = head.yaw + 0.6F * mirror;
-                off.roll = 0;
-            }
-            return;
-        }
-
-        float[] angles = null;
-        float weight = 1.0F;
-        if (state.knife) {
-            float drawn = player.age - state.drawStart + tickDelta;
-            float stab = player.age - state.stabStart + tickDelta;
-            if (stab >= 0 && stab < 11) {
-                angles = sample(stab, STAB_TIMES, STAB_KEYS);
-            } else if (drawn < 20) {
-                angles = sample(drawn, DRAW_TIMES, DRAW_KEYS);
-                weight = smooth(drawn / 3.0F);
-            } else {
-                angles = READY;
-            }
+            poseGun(player, state, stack, gun, head, body, main, off, mirror, limbAngle, limbDistance, tickDelta);
+        } else if (state.knife) {
+            poseKnife(player, state, main, mirror, tickDelta);
         } else {
-            float sheathed = player.age - state.sheatheStart + tickDelta;
-            if (sheathed >= 0 && sheathed < 16) {
-                angles = sample(sheathed, SHEATHE_TIMES, SHEATHE_KEYS);
-                weight = 1.0F - smooth((sheathed - 13.0F) / 3.0F);
-            }
+            poseSheathe(player, state, head, main, off, mirror, tickDelta);
         }
-        if (angles == null) {
-            return;
-        }
-        main.pitch = MathHelper.lerp(weight, main.pitch, angles[0] * MathHelper.RADIANS_PER_DEGREE);
-        main.yaw = MathHelper.lerp(weight, main.yaw, angles[1] * MathHelper.RADIANS_PER_DEGREE * mirror);
-        main.roll = MathHelper.lerp(weight, main.roll, angles[2] * MathHelper.RADIANS_PER_DEGREE * mirror);
+        poseWhistle(player, state, head, off, mirror, tickDelta);
     }
 
-    // ------------------------------------------------------------ first person
+    private static void applyKeys(ModelPart arm, float[] angles, float weight, float mirror) {
+        arm.pitch = MathHelper.lerp(weight, arm.pitch, angles[0] * MathHelper.RADIANS_PER_DEGREE);
+        arm.yaw = MathHelper.lerp(weight, arm.yaw, angles[1] * MathHelper.RADIANS_PER_DEGREE * mirror);
+        arm.roll = MathHelper.lerp(weight, arm.roll, angles[2] * MathHelper.RADIANS_PER_DEGREE * mirror);
+    }
 
-    public static void transformFirstPerson(PlayerEntity player, ItemStack stack, MatrixStack matrices,
+    private static void poseKnife(PlayerEntity player, State state, ModelPart main, float mirror, float tickDelta) {
+        float[] angles;
+        float weight = 1.0F;
+        float drawn = player.age - state.drawStart + tickDelta;
+        float stab = player.age - state.stabStart + tickDelta;
+        if (stab >= 0 && stab < 11) {
+            angles = sample3(stab, STAB_TIMES, STAB_KEYS);
+        } else if (drawn < 20) {
+            angles = sample3(drawn, DRAW_TIMES, DRAW_KEYS);
+            weight = smooth(drawn / 3.0F);
+        } else {
+            angles = READY;
+        }
+        applyKeys(main, angles, weight, mirror);
+    }
+
+    private static float[] sample3(float time, float[] times, float[][] keys) {
+        return sampleN(time, times, keys);
+    }
+
+    /** Knife or gun just put away: the arm goes back to where it came from, then relaxes. */
+    private static void poseSheathe(PlayerEntity player, State state, ModelPart head, ModelPart main, ModelPart off,
+                                    float mirror, float tickDelta) {
+        float since = player.age - state.sheatheStart + tickDelta;
+        if (state.sheatheKind == 0) {
+            if (since >= 0 && since < 16) {
+                float weight = 1.0F - smooth((since - 13.0F) / 3.0F);
+                applyKeys(main, sample3(since, SHEATHE_TIMES, SHEATHE_KEYS), weight, mirror);
+            }
+            return;
+        }
+        float t = since / HOLSTER_TICKS;
+        if (t < 0.0F || t >= 1.0F) {
+            return;
+        }
+        boolean auto = state.sheatheKind == 2;
+        float hideP = auto ? RIF_HIDE_PITCH : REV_HIDE_PITCH;
+        float hideY = (auto ? RIF_HIDE_YAW : REV_HIDE_YAW) * mirror;
+        float hideR = (auto ? RIF_HIDE_ROLL : REV_HIDE_ROLL) * mirror;
+        float aimP = -MathHelper.HALF_PI + head.pitch;
+        float aimY = head.yaw + (auto ? -0.12F : -0.34F) * mirror;
+        if (t < 0.55F) {
+            float k = smooth(t / 0.55F);
+            main.pitch = MathHelper.lerp(k, aimP, hideP);
+            main.yaw = MathHelper.lerp(k, aimY, hideY);
+            main.roll = MathHelper.lerp(k, 0.0F, hideR);
+        } else {
+            float k = smooth((t - 0.55F) / 0.45F);
+            main.pitch = MathHelper.lerp(k, hideP, 0.0F);
+            main.yaw = MathHelper.lerp(k, hideY, 0.0F);
+            main.roll = MathHelper.lerp(k, hideR, 5.0F * MathHelper.RADIANS_PER_DEGREE * mirror);
+        }
+        float k = smooth(t / 0.4F);   // the other hand lets go first
+        off.pitch = MathHelper.lerp(k, aimP + (auto ? 0.10F : 0.0F), off.pitch);
+        off.yaw = MathHelper.lerp(k, head.yaw + (auto ? 0.62F : 0.42F) * mirror, off.yaw);
+        off.roll = MathHelper.lerp(k, 0.0F, off.roll);
+    }
+
+    private static void poseGun(PlayerEntity player, State state, ItemStack stack, GunItem gun, ModelPart head,
+                                ModelPart body, ModelPart main, ModelPart off, float mirror, float limbAngle,
+                                float limbDistance, float tickDelta) {
+        boolean auto = gun.isAutomatic();
+        float recoil = kick(player, state, tickDelta);
+        float reload = reloadProgress(player, stack, gun, tickDelta);
+        float sprint = sprintBlend(state, tickDelta);
+        float whistle = whistleWeight(state, player, tickDelta);
+        float draw = drawProgress(state, player, tickDelta, auto);
+
+        // Keep the torso still: the vanilla swing animation twists it on every shot.
+        body.yaw = 0.0F;
+        main.pivotX = -5.0F * mirror;
+        off.pivotX = 5.0F * mirror;
+        main.pivotZ = 0.0F;
+        off.pivotZ = 0.0F;
+
+        // Both hands on the weapon. Smaller pitch = arm higher; yaw: -mirror for the main arm is "inward".
+        float aimPitch = -MathHelper.HALF_PI + head.pitch;
+        float mainP = aimPitch - 0.30F * recoil;
+        float mainY = head.yaw + (auto ? -0.12F : -0.34F) * mirror;
+        float offP = aimPitch + (auto ? 0.10F : 0.0F) - 0.15F * recoil;
+        float offY = head.yaw + (auto ? 0.62F : 0.42F) * mirror;
+
+        // low ready while sprinting
+        mainP += 0.85F * sprint;
+        offP += 0.95F * sprint;
+
+        // walking sway and breathing
+        float sway = MathHelper.cos(limbAngle * 0.6662F) * limbDistance;
+        float swayAmp = 0.035F + 0.045F * sprint;
+        float breath = MathHelper.sin((player.age + tickDelta) * 0.09F) * 0.01F;
+        mainP += swayAmp * sway + breath;
+        offP += swayAmp * sway + breath;
+
+        if (reload > 0.0F) {
+            float[] r = sampleN(reload, RELOAD_TIMES, auto ? RIFLE_RELOAD : REVOLVER_RELOAD);
+            mainP += r[0];
+            mainY -= r[1] * mirror;
+            offP += r[2];
+            offY += r[3] * mirror;
+            if (!auto) {
+                // thumb pushing rounds in
+                offP += 0.08F * MathHelper.sin(reload * 28.0F) * MathHelper.sin(reload * (float) Math.PI);
+            }
+        }
+
+        // the off hand leaves the weapon for a whistle, so the muzzle drops a little
+        mainP += 0.30F * whistle;
+
+        if (draw < 1.0F) {
+            float hideP = auto ? RIF_HIDE_PITCH : REV_HIDE_PITCH;
+            float hideY = (auto ? RIF_HIDE_YAW : REV_HIDE_YAW) * mirror;
+            float hideR = (auto ? RIF_HIDE_ROLL : REV_HIDE_ROLL) * mirror;
+            float split = auto ? 0.40F : 0.35F;      // the item appears when the hand has reached it
+            if (draw < split) {
+                float k = smooth(draw / split);
+                main.pitch = MathHelper.lerp(k, 0.0F, hideP);
+                main.yaw = MathHelper.lerp(k, 0.0F, hideY);
+                main.roll = MathHelper.lerp(k, 5.0F * MathHelper.RADIANS_PER_DEGREE * mirror, hideR);
+            } else {
+                float k = smooth((draw - split) / (1.0F - split));
+                main.pitch = MathHelper.lerp(k, hideP, mainP);
+                main.yaw = MathHelper.lerp(k, hideY, mainY);
+                main.roll = MathHelper.lerp(k, hideR, 0.0F);
+            }
+            float w = smooth((draw - 0.55F) / 0.45F);   // the other hand joins late
+            off.pitch = MathHelper.lerp(w, off.pitch, offP);
+            off.yaw = MathHelper.lerp(w, off.yaw, offY);
+            off.roll = MathHelper.lerp(w, off.roll, 0.0F);
+            return;
+        }
+        main.pitch = mainP;
+        main.yaw = mainY;
+        main.roll = 0.0F;
+        off.pitch = offP;
+        off.yaw = offY;
+        off.roll = 0.0F;
+    }
+
+    /** Hand to the mouth (vanilla "horn" pose) with a small quiver, on the arm that holds no weapon. */
+    private static void poseWhistle(PlayerEntity player, State state, ModelPart head, ModelPart off, float mirror,
+                                    float tickDelta) {
+        float w = whistleWeight(state, player, tickDelta);
+        if (w <= 0.0F) {
+            return;
+        }
+        float t = player.age - state.whistleStart + tickDelta;
+        float quiver = t > 5.0F && t < WHISTLE_TICKS - 6 ? 0.035F * MathHelper.sin(t * 2.4F) : 0.0F;
+        float targetPitch = MathHelper.clamp(head.pitch, -1.2F, 1.2F) - 1.4835F + quiver;
+        float targetYaw = head.yaw + 0.52F * mirror;
+        off.pitch = MathHelper.lerp(w, off.pitch, targetPitch);
+        off.yaw = MathHelper.lerp(w, off.yaw, targetYaw);
+        off.roll = MathHelper.lerp(w, off.roll, 0.0F);
+    }
+
+    // ------------------------------------------------------------ first person (knife only; guns: see FirstPersonWeaponRenderer)
+
+    public static void transformFirstPerson(PlayerEntity player, ItemStack stack, net.minecraft.client.util.math.MatrixStack matrices,
                                             float tickDelta) {
         State state = STATES.get(player);
-        if (state == null) {
+        if (state == null || !stack.isOf(HoodedStrangerMod.KNIFE)) {
             return;
         }
         float side = player.getMainArm() == Arm.LEFT ? -1.0F : 1.0F;
-
-        if (stack.getItem() instanceof GunItem gun) {
-            float recoil = kick(player, state, tickDelta);
-            float reload = reloadProgress(player, stack, gun, tickDelta);
-            float dip = reload > 0 ? smooth(Math.min(reload, 1.0F - reload) * 5.0F) : 0;
-            matrices.translate(0.0F, 0.03F * recoil - 0.22F * dip, 0.16F * recoil);
-            // rotate around the hand, not around the camera
-            matrices.translate(0.56F * side, -0.5F, -0.72F);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(11.0F * recoil + 22.0F * dip));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(28.0F * dip * side));
-            matrices.translate(-0.56F * side, 0.5F, 0.72F);
-        } else if (stack.isOf(HoodedStrangerMod.KNIFE)) {
-            float drawn = player.age - state.drawStart + tickDelta;
-            float stab = player.age - state.stabStart + tickDelta;
-            if (drawn < 20) {
-                float away = 1.0F - smooth((drawn - 6.0F) / 12.0F);
-                matrices.translate(0.35F * away * side, -0.8F * away, 0.2F * away);
-            }
-            if (stab >= 0 && stab < 11) {
-                float wind = stab < 2.4F ? smooth(stab / 2.4F) : 1.0F - smooth((stab - 2.4F) / 2.0F);
-                float thrust = stab < 4.8F ? smooth((stab - 2.4F) / 2.4F) : 1.0F - smooth((stab - 6.4F) / 4.6F);
-                matrices.translate((0.08F * wind - 0.22F * thrust) * side, 0.05F * thrust,
-                        0.18F * wind - 0.42F * thrust);
-            }
+        float drawn = player.age - state.drawStart + tickDelta;
+        float stab = player.age - state.stabStart + tickDelta;
+        if (drawn < 20) {
+            float away = 1.0F - smooth((drawn - 6.0F) / 12.0F);
+            matrices.translate(0.35F * away * side, -0.8F * away, 0.2F * away);
+        }
+        if (stab >= 0 && stab < 11) {
+            float wind = stab < 2.4F ? smooth(stab / 2.4F) : 1.0F - smooth((stab - 2.4F) / 2.0F);
+            float thrust = stab < 4.8F ? smooth((stab - 2.4F) / 2.4F) : 1.0F - smooth((stab - 6.4F) / 4.6F);
+            matrices.translate((0.08F * wind - 0.22F * thrust) * side, 0.05F * thrust,
+                    0.18F * wind - 0.42F * thrust);
         }
     }
 }

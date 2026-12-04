@@ -1,5 +1,6 @@
 package com.example.hoodedstranger.mixin;
 
+import com.example.hoodedstranger.client.FirstPersonWeaponRenderer;
 import com.example.hoodedstranger.client.WeaponAnimations;
 import com.example.hoodedstranger.item.GunItem;
 import net.minecraft.client.MinecraftClient;
@@ -16,10 +17,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HeldItemRenderer.class)
 public abstract class HeldItemRendererMixin {
-    @Inject(method = "renderFirstPersonItem", at = @At("HEAD"))
+    @Inject(method = "renderFirstPersonItem", at = @At("HEAD"), cancellable = true)
     private void hoodedstranger$before(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
                                        float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
                                        VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+        if (hand == Hand.MAIN_HAND && item.getItem() instanceof GunItem gun) {
+            // Guns are drawn completely by the mod: gun, both arms, draw / recoil / reload animations.
+            FirstPersonWeaponRenderer.renderGun((HeldItemRenderer) (Object) this, player, tickDelta, gun, item,
+                    matrices, vertexConsumers, light);
+            ci.cancel();
+            return;
+        }
         matrices.push();
         if (hand == Hand.MAIN_HAND) {
             WeaponAnimations.transformFirstPerson(player, item, matrices, tickDelta);
@@ -31,6 +39,9 @@ public abstract class HeldItemRendererMixin {
                                       float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
                                       VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
         matrices.pop();
+        if (hand == Hand.MAIN_HAND && WeaponAnimations.isWhistling(player)) {
+            FirstPersonWeaponRenderer.renderWhistleArm(player, tickDelta, matrices, vertexConsumers, light);
+        }
     }
 
     /** Without this a gun dips out of view after every right click. */

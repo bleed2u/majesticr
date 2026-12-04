@@ -46,5 +46,11 @@
   "sounds": [
    "hoodedstranger:knife_hit"
   ]
+ },
+ "whistle": {
+  "subtitle": "subtitles.hoodedstranger.whistle",
+  "sounds": [
+   "hoodedstranger:whistle"
+  ]
  }
 }

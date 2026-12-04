@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(BipedEntityModel.class)
 public abstract class BipedEntityModelMixin<T extends LivingEntity> {
     @Shadow @Final public ModelPart head;
+    @Shadow @Final public ModelPart body;
     @Shadow @Final public ModelPart rightArm;
     @Shadow @Final public ModelPart leftArm;
 
@@ -22,7 +23,8 @@ public abstract class BipedEntityModelMixin<T extends LivingEntity> {
     private void hoodedstranger$weaponPose(T entity, float limbAngle, float limbDistance, float animationProgress,
                                            float headYaw, float headPitch, CallbackInfo ci) {
         if (entity instanceof PlayerEntity player) {
-            WeaponAnimations.poseArms(player, this.head, this.rightArm, this.leftArm, animationProgress - player.age);
+            WeaponAnimations.poseArms(player, this.head, this.body, this.rightArm, this.leftArm,
+                    limbAngle, limbDistance, animationProgress - player.age);
         }
     }
 }

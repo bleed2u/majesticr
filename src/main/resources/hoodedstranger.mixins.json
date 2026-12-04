@@ -5,7 +5,8 @@
   "client": [
     "BipedEntityModelMixin",
     "HeldItemRendererMixin",
-    "HeldItemFeatureRendererMixin"
+    "HeldItemFeatureRendererMixin",
+    "InGameHudMixin"
   ],
   "injectors": {
     "defaultRequire": 1
