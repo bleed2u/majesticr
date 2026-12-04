@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="https://raw.githubusercontent.com/bleed2u/majesticraft/main/majesticraft-banner.png" alt="Majesticraft — Minecraft mod banner" width="100%">
+</div>
+
 # MAJESTICRAFT
 
 <div align="center">
