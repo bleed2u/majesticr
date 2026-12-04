@@ -17,7 +17,7 @@ import java.util.Locale;
 /** The latest GitHub release (name, date, description), loaded once in the background for the main menu. */
 public final class ReleaseNotes {
     /** "owner/repository" of the mod on GitHub. CHANGE THIS to your repository. */
-    public static final String REPO = "bleed2u/craftrp";
+    public static final String REPO = "bleed2u/majesticraft";
 
     public enum State { IDLE, LOADING, OK, NO_REPO, ERROR }
 
@@ -83,7 +83,7 @@ public final class ReleaseNotes {
         c.setConnectTimeout(5000);
         c.setReadTimeout(8000);
         c.setRequestProperty("Accept", "application/vnd.github+json");
-        c.setRequestProperty("User-Agent", "HoodedStranger-Mod");
+        c.setRequestProperty("User-Agent", "Majesticraft-Mod");
         try {
             int code = c.getResponseCode();
             if (code == 404) {
