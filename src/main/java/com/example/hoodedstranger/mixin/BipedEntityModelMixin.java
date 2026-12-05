@@ -31,7 +31,7 @@ public abstract class BipedEntityModelMixin<T extends LivingEntity> {
         if (entity instanceof PlayerEntity player && !WeaponAnimations.isPoseSuppressed()) {
             float tickDelta = animationProgress - player.age;
             // 1) walk / run / jump / fall / swim / climb layer
-            LocomotionAnimator.apply(player, this.body, this.rightArm, this.leftArm, this.rightLeg, this.leftLeg,
+            LocomotionAnimator.apply(player, this.head, this.body, this.rightArm, this.leftArm, this.rightLeg, this.leftLeg,
                     armFactor(this.rightArmPose), armFactor(this.leftArmPose), limbAngle, limbDistance, tickDelta,
                     this.sneaking);
             // 2) knife / gun / whistle poses on top of it

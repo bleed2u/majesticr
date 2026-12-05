@@ -107,6 +107,13 @@ public final class FirstPersonWeaponRenderer {
         py -= 0.005F * move * MathHelper.cos(2.0F * phase);
         py += 0.003F * MathHelper.sin(time * 0.09F);
 
+        // landing: the weapon drops and tips down, take-off: it lifts a little
+        float land = LocomotionAnimator.landShock(player, tickDelta);
+        float push = LocomotionAnimator.jumpKick(player, tickDelta);
+        py += -0.09F * land + 0.02F * push;
+        pz += 0.03F * land;
+        rx += -7.0F * land + 3.0F * push;
+
         // recoil
         pz += 0.17F * recoil;
         py += 0.025F * recoil;
@@ -221,6 +228,12 @@ public final class FirstPersonWeaponRenderer {
         py -= 0.006F * move * MathHelper.cos(2.0F * phase);
         rz += 1.2F * move * MathHelper.sin(phase);
         py += 0.003F * MathHelper.sin(time * 0.09F);
+
+        // landing: the knife drops, take-off: it lifts a little
+        float land = LocomotionAnimator.landShock(player, tickDelta);
+        float push = LocomotionAnimator.jumpKick(player, tickDelta);
+        py += -0.08F * land + 0.02F * push;
+        rx += -6.0F * land + 2.0F * push;
 
         // draw: the knife comes up from behind the back, from the lower right
         if (drawn < 22.0F) {

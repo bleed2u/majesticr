@@ -413,7 +413,10 @@ public final class WeaponAnimations {
             weight = smooth(drawn / 3.0F);
         } else {
             angles = READY;
+            weight = 1.0F - 0.55F * sprintBlend(state, tickDelta);   // the arm swings with the run instead of staying raised
         }
+        float land = LocomotionAnimator.landShock(player, tickDelta);
+        angles = new float[]{angles[0] + 14.0F * land, angles[1], angles[2]};
         applyKeys(main, angles, weight, mirror);
     }
 
@@ -487,6 +490,13 @@ public final class WeaponAnimations {
         mainP += 0.85F * sprint;
         offP += 0.95F * sprint;
 
+        // landing: both arms sink with the body, take-off: they lift a little
+        float land = LocomotionAnimator.landShock(player, tickDelta);
+        float push = LocomotionAnimator.jumpKick(player, tickDelta);
+        float dip = 0.55F * land - 0.12F * push;
+        mainP += dip;
+        offP += dip;
+
         // walking sway and breathing
         float sway = MathHelper.cos(limbAngle * 0.6662F) * limbDistance;
         float swayAmp = 0.012F + 0.018F * sprint;
@@ -531,9 +541,11 @@ public final class WeaponAnimations {
             off.roll = MathHelper.lerp(w, off.roll, 0.0F);
             return;
         }
+        // the shot pushes the shoulder back a little
+        body.pitch -= 0.05F * recoil;
         main.pitch = mainP;
         main.yaw = mainY;
-        main.roll = 0.0F;
+        main.roll = 0.05F * recoil * mirror;
         off.pitch = offP;
         off.yaw = offY;
         off.roll = 0.0F;
