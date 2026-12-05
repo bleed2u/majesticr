@@ -21,7 +21,7 @@
     "java": ">=17",
     "fabric-api": "*",
     "geckolib": ">=4.4",
-    "playeranimator": "*"
+    "player-animator": "*"
   },
   "mixins": [
     "hoodedstranger.mixins.json"
