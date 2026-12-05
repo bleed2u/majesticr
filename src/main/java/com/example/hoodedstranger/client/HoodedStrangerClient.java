@@ -26,6 +26,12 @@ public class HoodedStrangerClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        CrosshairConfig.load();
+        // every world starts in third person
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+                client.execute(() -> client.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK)));
+        LoadingScreens.register();
+        OptionsHook.register();
         EntityRendererRegistry.register(HoodedStrangerMod.HOODED_STRANGER, HoodedStrangerRenderer::new);
         EntityRendererRegistry.register(HoodedStrangerMod.BULLET, BulletRenderer::new);
 
@@ -91,7 +97,8 @@ public class HoodedStrangerClient implements ClientModInitializer {
     /** Third person with a gun: the body turns where the crosshair points, like in a shooter. */
     private static void alignBodyWithAim(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
-        if (player == null || !ShootInput.holdsGun(client) || !CameraController.isThirdPersonBack(client)) {
+        if (player == null || !ShootInput.holdsGun(client) || !CameraController.isThirdPersonBack(client)
+                || !CameraController.facingCamera(client)) {
             return;
         }
         player.prevBodyYaw = player.getYaw();

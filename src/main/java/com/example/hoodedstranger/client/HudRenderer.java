@@ -129,12 +129,11 @@ public final class HudRenderer {
         if (player.isSpectator() || client.currentScreen != null) {
             return;
         }
-        if (!(stack.getItem() instanceof GunItem) && !stack.isOf(HoodedStrangerMod.KNIFE)) {
+        boolean weapon = stack.getItem() instanceof GunItem || stack.isOf(HoodedStrangerMod.KNIFE);
+        if (!weapon && !(CrosshairConfig.always && client.options.getPerspective().isFirstPerson())) {
             return;
         }
-        int cx = context.getScaledWindowWidth() / 2;
-        int cy = context.getScaledWindowHeight() / 2;
-        tick(context, cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFFFFFF, 0x90000000);
+        CrosshairRenderer.draw(context, context.getScaledWindowWidth() / 2, context.getScaledWindowHeight() / 2);
     }
 
     private static void tick(DrawContext context, int x1, int y1, int x2, int y2, int color, int shadow) {

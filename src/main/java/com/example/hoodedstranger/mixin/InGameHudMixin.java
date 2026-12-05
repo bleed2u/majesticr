@@ -1,6 +1,7 @@
 package com.example.hoodedstranger.mixin;
 
 import com.example.hoodedstranger.HoodedStrangerMod;
+import com.example.hoodedstranger.client.CrosshairConfig;
 import com.example.hoodedstranger.client.HudRenderer;
 import com.example.hoodedstranger.item.GunItem;
 import net.minecraft.client.MinecraftClient;
@@ -18,7 +19,8 @@ public abstract class InGameHudMixin {
     private void hoodedstranger$noCrosshairWithGun(DrawContext context, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player != null && (client.player.getMainHandStack().getItem() instanceof GunItem
-                || client.player.getMainHandStack().isOf(HoodedStrangerMod.KNIFE))) {
+                || client.player.getMainHandStack().isOf(HoodedStrangerMod.KNIFE)
+                || (CrosshairConfig.always && client.options.getPerspective().isFirstPerson()))) {
             ci.cancel();
         }
     }

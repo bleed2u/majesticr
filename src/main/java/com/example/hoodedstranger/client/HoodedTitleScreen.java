@@ -139,13 +139,16 @@ public final class HoodedTitleScreen extends Screen {
     }
 
     private void drawHeader(DrawContext context) {
-        Text title = mode == SETTINGS ? Text.translatable("menu.hoodedstranger.settings") : Text.literal("Majesticraft");
+        if (mode != SETTINGS) {
+            LoadingScreenArt.drawLogo(context, left, headerY - 2, 26, 1.0F);
+            return;
+        }
         MatrixStack m = context.getMatrices();
         m.push();
         m.translate(left, headerY, 0.0F);
         m.scale(3.0F, 3.0F, 1.0F);
         context.drawTextWithShadow(textRenderer,
-                title.copy().formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
+                Text.translatable("menu.hoodedstranger.settings").formatted(Formatting.BOLD), 0, 0, 0xFFFFFF);
         m.pop();
     }
 

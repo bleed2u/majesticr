@@ -30,6 +30,11 @@ public final class AimZoom {
         amount += ((aiming ? 1.0F : 0.0F) - amount) * 0.30F;
     }
 
+    /** 0 = not aiming, 1 = fully aiming (smoothed). */
+    public static float amount(float tickDelta) {
+        return MathHelper.lerp(tickDelta, prevAmount, amount);
+    }
+
     /** Multiplier for the field of view. */
     public static float fovMultiplier(float tickDelta) {
         float t = MathHelper.lerp(tickDelta, prevAmount, amount);

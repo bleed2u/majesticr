@@ -1,18 +1,49 @@
 package com.example.hoodedstranger.client;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.OrderedText;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 
-/** The loading screen: dark background, "Majesticraft" logo with a pink dot, a disclaimer and a pink progress bar. */
+import java.io.InputStream;
+import java.nio.file.Files;
+
+/**
+ * Everything dark and pink: the start-up loading screen, the world loading / saving screens and the logo used in the
+ * menus. The text of the start-up screen is a PNG, not a font: while the game is still loading its resources the
+ * fonts are not ready yet and any text would be drawn as empty boxes.
+ */
 public final class LoadingScreenArt {
     private static final int PINK = 0xFF2D6E;
     private static final int BACKGROUND = 0x121212;
+
+    private static final class Art {
+        final Identifier id;
+        final NativeImageBackedTexture texture;
+        final int width;
+        final int height;
+
+        Art(String name) throws Exception {
+            id = new Identifier("hoodedstranger", "loading_" + name);
+            try (InputStream in = Files.newInputStream(FabricLoader.getInstance().getModContainer("hoodedstranger")
+                    .orElseThrow().findPath("assets/hoodedstranger/loading/" + name + ".png").orElseThrow())) {
+                NativeImage image = NativeImage.read(in);
+                width = image.getWidth();
+                height = image.getHeight();
+                texture = new NativeImageBackedTexture(image);
+            }
+            texture.setFilter(true, false);
+        }
+    }
+
+    private static Art logo;
+    private static Art disclaimer;
+    private static boolean failed;
 
     private LoadingScreenArt() {
     }
@@ -21,80 +52,126 @@ public final class LoadingScreenArt {
         return ((int) (MathHelper.clamp(alpha, 0.0F, 1.0F) * 255.0F) << 24) | (rgb & 0xFFFFFF);
     }
 
-    /** Width of the "Majesticraft" logo in text units (multiply by the scale). */
-    public static int logoWidth(TextRenderer tr) {
-        return tr.getWidth(Text.literal("Majest").formatted(Formatting.BOLD, Formatting.ITALIC)) + 3
-                + tr.getWidth(Text.literal("craft").formatted(Formatting.BOLD, Formatting.ITALIC));
+    private static Art load(String name) {
+        try {
+            Art art = new Art(name);
+            return art;
+        } catch (Exception e) {
+            failed = true;
+            return null;
+        }
     }
 
-    /** The "Majesticraft" logo: bold italic text, the "i" is drawn by hand so that its dot can be pink. */
-    public static void drawLogo(DrawContext c, TextRenderer tr, float x, float y, float scale, float fade) {
-        Text first = Text.literal("Majest").formatted(Formatting.BOLD, Formatting.ITALIC);
-        Text last = Text.literal("craft").formatted(Formatting.BOLD, Formatting.ITALIC);
-        int w1 = tr.getWidth(first);
-        MatrixStack m = c.getMatrices();
-        m.push();
-        m.translate(x, y, 0.0F);
-        m.scale(scale, scale, 1.0F);
-        c.drawTextWithShadow(tr, first, 0, 0, col(0xFFFFFF, fade));
-        c.drawTextWithShadow(tr, last, w1 + 3, 0, col(0xFFFFFF, fade));
-        c.fill(w1 + 2, 3, w1 + 4, 5, col(0xFFFFFF, fade));          // stem of the "i" (slanted like the italic text)
-        c.fill(w1 + 1, 5, w1 + 3, 8, col(0xFFFFFF, fade));
-        c.fill(w1 + 2, 0, w1 + 4, 2, col(PINK, fade));              // the pink dot
-        m.pop();
+    /** Draws a picture scaled to the given width; returns its drawn height. */
+    private static int blit(DrawContext c, Art art, int x, int y, int width, float alpha) {
+        int height = Math.round(width * art.height / (float) art.width);
+        // registered again on every frame: the texture manager may have dropped it while resources reloaded
+        MinecraftClient.getInstance().getTextureManager().registerTexture(art.id, art.texture);
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, MathHelper.clamp(alpha, 0.0F, 1.0F));
+        c.drawTexture(art.id, x, y, width, height, 0.0F, 0.0F, art.width, art.height, art.width, art.height);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        return height;
     }
+
+    private static Art logoArt() {
+        if (logo == null && !failed) {
+            logo = load("logo");
+        }
+        return logo;
+    }
+
+    /** Height / width of the logo picture. */
+    public static float logoAspect() {
+        Art art = logoArt();
+        return art == null ? 0.18F : art.height / (float) art.width;
+    }
+
+    /** The "Majesticraft" logo (white letters, pink dot on the "i") with the given height; returns its width. */
+    public static int drawLogo(DrawContext c, int x, int y, int height, float fade) {
+        Art art = logoArt();
+        if (art == null) {
+            return 0;
+        }
+        int width = Math.round(height * art.width / (float) art.height);
+        try {
+            blit(c, art, x, y, width, fade);
+        } catch (RuntimeException e) {
+            logo = null;                                           // re-created on the next frame
+        }
+        return width;
+    }
+
+    // ------------------------------------------------------------ start-up screen
 
     public static void draw(DrawContext c, float progress, float fade) {
         if (fade < 0.02F) {
             return;
         }
-        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         int w = c.getScaledWindowWidth();
         int h = c.getScaledWindowHeight();
         c.fill(0, 0, w, h, col(BACKGROUND, fade));
-
-        int total = logoWidth(tr);
-        float scale = MathHelper.clamp(w * 0.26F / total, 2.0F, 6.0F);
-
-        int cx = w / 2;
-        int maxW = (int) Math.min(w * 0.5F, 270.0F);
-        OrderedTextBlock text = new OrderedTextBlock(tr, maxW);
-        int logoH = (int) (9 * scale);
-        int blockH = logoH + 16 + 16 + text.lines.size() * 11 + 18 + 4;
-        int y = h / 2 - blockH / 2;
-
-        MatrixStack m = c.getMatrices();
-        drawLogo(c, tr, cx - total * scale / 2.0F, y, scale, fade);
-        y += logoH + 16;
-
-        // heading
-        m.push();
-        m.translate(cx, y, 0.0F);
-        m.scale(1.5F, 1.5F, 1.0F);
-        c.drawCenteredTextWithShadow(tr, Text.translatable("menu.hoodedstranger.disclaimer_title")
-                .formatted(Formatting.BOLD), 0, 0, col(PINK, fade));
-        m.pop();
-        y += 22;
-
-        // disclaimer
-        for (OrderedText line : text.lines) {
-            c.drawCenteredTextWithShadow(tr, line, cx, y, col(0x8A8A8A, fade));
-            y += 11;
+        if (disclaimer == null && !failed) {
+            disclaimer = load("disclaimer");
         }
-        y += 18;
-
-        // progress bar
-        int bw = (int) Math.min(w * 0.5F, 280.0F);
-        int x0 = cx - bw / 2;
-        c.fill(x0, y, x0 + bw, y + 4, col(0x2B2B2B, fade));
-        c.fill(x0, y, x0 + Math.round(bw * MathHelper.clamp(progress, 0.0F, 1.0F)), y + 4, col(PINK, fade));
+        Art lg = logoArt();
+        Art ds = disclaimer;
+        int cx = w / 2;
+        int logoW = (int) Math.min(w * 0.30F, 330.0F);
+        int logoH = lg == null ? 0 : Math.round(logoW * lg.height / (float) lg.width);
+        int discW = (int) Math.min(w * 0.50F, 330.0F);
+        int discH = ds == null ? 0 : Math.round(discW * ds.height / (float) ds.width);
+        int total = logoH + 18 + discH + 22 + 4;
+        int y = h / 2 - total / 2;
+        try {
+            if (lg != null) {
+                blit(c, lg, cx - logoW / 2, y, logoW, fade);
+            }
+            y += logoH + 18;
+            if (ds != null) {
+                blit(c, ds, cx - discW / 2, y, discW, fade);
+            }
+        } catch (RuntimeException e) {
+            logo = null;
+            disclaimer = null;
+        }
+        y += discH + 22;
+        bar(c, cx, y, (int) Math.min(w * 0.5F, 280.0F), MathHelper.clamp(progress, 0.0F, 1.0F), fade);
     }
 
-    private static final class OrderedTextBlock {
-        final java.util.List<OrderedText> lines;
+    private static void bar(DrawContext c, int cx, int y, int width, float progress, float fade) {
+        int x0 = cx - width / 2;
+        c.fill(x0, y, x0 + width, y + 4, col(0x2B2B2B, fade));
+        c.fill(x0, y, x0 + Math.round(width * progress), y + 4, col(PINK, fade));
+    }
 
-        OrderedTextBlock(TextRenderer tr, int maxW) {
-            lines = tr.wrapLines(Text.translatable("menu.hoodedstranger.disclaimer"), maxW);
+    // ------------------------------------------------------------ loading / saving a world
+
+    /** Same look for the screens that load, save or connect: logo, a line of text and a running pink bar. */
+    public static void drawWorld(DrawContext c, Text label, Text hint) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        int w = c.getScaledWindowWidth();
+        int h = c.getScaledWindowHeight();
+        c.fill(0, 0, w, h, 0xFF000000 | BACKGROUND);
+        int cx = w / 2;
+        int logoH = (int) Math.min(w * 0.30F, 330.0F) * 18 / 100;
+        logoH = Math.max(24, (int) (Math.min(w * 0.30F, 330.0F) * logoAspect()));
+        int y = h / 2 - (logoH + 14 + 11 + 14 + 4) / 2;
+        int logoW = Math.round(logoH / logoAspect());
+        drawLogo(c, cx - logoW / 2, y, logoH, 1.0F);
+        y += logoH + 14;
+        c.drawCenteredTextWithShadow(mc.textRenderer, label, cx, y, 0xFF8A8A8A);
+        y += 11 + 14;
+        int width = (int) Math.min(w * 0.5F, 280.0F);
+        int x0 = cx - width / 2;
+        c.fill(x0, y, x0 + width, y + 4, 0xFF2B2B2B);
+        float t = (Util.getMeasuringTimeMs() % 1400L) / 1400.0F;       // a running segment
+        int seg = width / 4;
+        int sx = x0 + Math.round((width + seg) * t) - seg;
+        c.fill(Math.max(x0, sx), y, Math.min(x0 + width, sx + seg), y + 4, 0xFF000000 | PINK);
+        if (hint != null) {
+            c.drawCenteredTextWithShadow(mc.textRenderer, hint, cx, y + 16, 0xFF5E5E5E);
         }
     }
 }

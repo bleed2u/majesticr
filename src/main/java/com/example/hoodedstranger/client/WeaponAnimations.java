@@ -182,6 +182,7 @@ public final class WeaponAnimations {
         if (Math.abs(pitch) > 0.001F || Math.abs(yaw) > 0.001F) {
             client.player.setPitch(MathHelper.clamp(client.player.getPitch() - pitch, -90.0F, 90.0F));
             client.player.setYaw(client.player.getYaw() + yaw);
+            CameraController.kick(pitch, yaw);
         }
     }
 
@@ -302,6 +303,10 @@ public final class WeaponAnimations {
     }
 
     /** True while a first-person arm is being drawn: pose code must not touch the model then. */
+    public static void setPoseSuppressed(boolean value) {
+        suppressPose = value;
+    }
+
     public static boolean isPoseSuppressed() {
         return suppressPose;
     }

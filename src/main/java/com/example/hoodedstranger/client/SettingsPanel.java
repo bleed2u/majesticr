@@ -27,7 +27,10 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
@@ -39,7 +42,8 @@ import java.util.function.Supplier;
  */
 public final class SettingsPanel {
     private static final String[] CATEGORIES = {
-            "set_controls", "set_keys", "set_sound", "set_graphics", "set_video", "set_other"};
+            "set_controls", "set_keys", "set_sound", "set_graphics", "set_video", "set_crosshair", "set_other"};
+    public static final int CAT_CROSSHAIR = 5;
     private static final int ROW_H = 22;
 
     private final MinecraftClient mc = MinecraftClient.getInstance();
@@ -67,6 +71,11 @@ public final class SettingsPanel {
         this.y = y;
         this.w = w;
         this.h = h;
+    }
+
+    public void selectCategory(int index) {
+        category = Math.max(0, Math.min(CATEGORIES.length - 1, index));
+        scroll = 0;
     }
 
     /** True while the panel waits for a key / mouse button for a key binding. */
@@ -184,6 +193,46 @@ public final class SettingsPanel {
                 () -> Math.round(option.getValue() * 100.0) + "%");
     }
 
+    private static Row choice(Text label, Supplier<String> value, Runnable next) {
+        return new Row(label) {
+            @Override
+            String value() {
+                return value.get();
+            }
+
+            @Override
+            void click() {
+                next.run();
+                CrosshairConfig.markDirty();
+            }
+        };
+    }
+
+    private static Row flag(Text label, BooleanSupplier get, Consumer<Boolean> set) {
+        return new Row(label) {
+            @Override
+            String value() {
+                return Text.translatable(get.getAsBoolean() ? "options.on" : "options.off").getString();
+            }
+
+            @Override
+            void click() {
+                set.accept(!get.getAsBoolean());
+                CrosshairConfig.markDirty();
+            }
+        };
+    }
+
+    private static Row range(Text label, int min, int max, IntSupplier get, IntConsumer set, String suffix) {
+        return slider(label,
+                () -> (get.getAsInt() - min) / (double) (max - min),
+                p -> {
+                    set.accept(min + (int) Math.round(p * (max - min)));
+                    CrosshairConfig.markDirty();
+                },
+                () -> get.getAsInt() + suffix);
+    }
+
     private static Row action(Text label, Runnable run) {
         return new Row(label) {
             @Override
@@ -237,6 +286,18 @@ public final class SettingsPanel {
         List<Row> keys = new ArrayList<>();
         KeyBinding[] sorted = o.allKeys.clone();
         Arrays.sort(sorted);
+        List<KeyBinding> ordered = new ArrayList<>();
+        for (KeyBinding key : sorted) {                          // the mod's own keys come first
+            if (key.getCategory().equals("category.hoodedstranger")) {
+                ordered.add(key);
+            }
+        }
+        for (KeyBinding key : sorted) {
+            if (!key.getCategory().equals("category.hoodedstranger")) {
+                ordered.add(key);
+            }
+        }
+        sorted = ordered.toArray(new KeyBinding[0]);
         String lastCategory = null;
         for (KeyBinding key : sorted) {
             if (!key.getCategory().equals(lastCategory)) {
@@ -284,6 +345,27 @@ public final class SettingsPanel {
         video.add(cycle(Text.translatable("options.mainHand"), o.getMainArm(), Arm.values()));
         pages.add(video);
 
+        List<Row> crosshair = new ArrayList<>();
+        crosshair.add(choice(t("crosshair_style"),
+                () -> t("crosshair_style_" + CrosshairConfig.style.name().toLowerCase()).getString(),
+                () -> {
+                    CrosshairConfig.Style[] all = CrosshairConfig.Style.values();
+                    CrosshairConfig.style = all[(CrosshairConfig.style.ordinal() + 1) % all.length];
+                }));
+        crosshair.add(range(t("crosshair_size"), 1, 20, () -> CrosshairConfig.size, v -> CrosshairConfig.size = v, ""));
+        crosshair.add(range(t("crosshair_thickness"), 1, 5, () -> CrosshairConfig.thickness,
+                v -> CrosshairConfig.thickness = v, ""));
+        crosshair.add(range(t("crosshair_gap"), 0, 12, () -> CrosshairConfig.gap, v -> CrosshairConfig.gap = v, ""));
+        crosshair.add(flag(t("crosshair_outline"), () -> CrosshairConfig.outline, v -> CrosshairConfig.outline = v));
+        crosshair.add(range(t("crosshair_red"), 0, 255, () -> CrosshairConfig.red, v -> CrosshairConfig.red = v, ""));
+        crosshair.add(range(t("crosshair_green"), 0, 255, () -> CrosshairConfig.green, v -> CrosshairConfig.green = v, ""));
+        crosshair.add(range(t("crosshair_blue"), 0, 255, () -> CrosshairConfig.blue, v -> CrosshairConfig.blue = v, ""));
+        crosshair.add(range(t("crosshair_opacity"), 10, 100, () -> CrosshairConfig.opacity,
+                v -> CrosshairConfig.opacity = v, "%"));
+        crosshair.add(flag(t("crosshair_always"), () -> CrosshairConfig.always, v -> CrosshairConfig.always = v));
+        crosshair.add(action(t("crosshair_reset"), CrosshairConfig::reset));
+        pages.add(crosshair);
+
         List<Row> other = new ArrayList<>();
         other.add(action(Text.translatable("options.language"),
                 () -> open(new LanguageOptionsScreen(parent, o, mc.getLanguageManager()))));
@@ -309,8 +391,17 @@ public final class SettingsPanel {
         return x + w - 10 - barW();
     }
 
+    /** The crosshair page shows a live preview above its rows. */
+    private int previewH() {
+        return category == CAT_CROSSHAIR && h >= 120 ? Math.min(48, h / 3) : 0;
+    }
+
+    private int top() {
+        return y + previewH();
+    }
+
     private int visibleRows() {
-        return Math.max(1, h / ROW_H);
+        return Math.max(1, (h - previewH()) / ROW_H);
     }
 
     private List<Row> rows() {
@@ -347,9 +438,13 @@ public final class SettingsPanel {
         c.fill(rx0, y, rx1, y + h, 0xCC000000);
         List<Row> rows = rows();
         scroll = MathHelper.clamp(scroll, 0, maxScroll());
+        if (previewH() > 0) {
+            c.fillGradient(rx0, y, rx1, y + previewH(), 0xFF3C4148, 0xFF23262B);
+            CrosshairRenderer.draw(c, (rx0 + rx1) / 2, y + previewH() / 2);
+        }
         for (int r = 0; r < visibleRows() && scroll + r < rows.size(); r++) {
             Row row = rows.get(scroll + r);
-            int ry = y + r * ROW_H;
+            int ry = top() + r * ROW_H;
             int ty = ry + (ROW_H - 8) / 2;
             if (row.header()) {
                 c.drawText(tr, row.label, rx0 + 10, ty, 0xFF8BC34A, false);
@@ -378,8 +473,8 @@ public final class SettingsPanel {
             int trackH = visibleRows() * ROW_H;
             int barH = Math.max(12, trackH * visibleRows() / rows.size());
             int barY = y + (trackH - barH) * scroll / max;
-            c.fill(rx1 - 4, y, rx1 - 1, y + trackH, 0x55000000);
-            c.fill(rx1 - 4, barY, rx1 - 1, barY + barH, 0xFFEFEFEF);
+            c.fill(rx1 - 4, top(), rx1 - 1, top() + trackH, 0x55000000);
+            c.fill(rx1 - 4, top() + barY - y, rx1 - 1, top() + barY - y + barH, 0xFFEFEFEF);
         }
     }
 
@@ -424,7 +519,10 @@ public final class SettingsPanel {
             }
             return true;
         }
-        int visible = (int) ((my - y) / ROW_H);
+        if (my < top()) {
+            return true;
+        }
+        int visible = (int) ((my - top()) / ROW_H);
         int index = visible + scroll;
         if (visible < visibleRows() && index >= 0 && index < rows().size()) {
             Row row = rows().get(index);
@@ -439,6 +537,7 @@ public final class SettingsPanel {
             } else {
                 play(HoodedStrangerMod.UI_CONFIRM);
                 row.click();
+                CrosshairConfig.saveIfDirty();
             }
         }
         return true;
@@ -453,6 +552,7 @@ public final class SettingsPanel {
     }
 
     public boolean mouseReleased() {
+        CrosshairConfig.saveIfDirty();
         if (dragging == null) {
             return false;
         }

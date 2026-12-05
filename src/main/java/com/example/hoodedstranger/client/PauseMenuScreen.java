@@ -423,7 +423,7 @@ public final class PauseMenuScreen extends Screen {
     }
 
     private void drawHeader(DrawContext context) {
-        LoadingScreenArt.drawLogo(context, textRenderer, left, headerY, 3.0F, 1.0F);
+        LoadingScreenArt.drawLogo(context, left, headerY - 2, 26, 1.0F);
 
         ClientPlayerEntity player = mc.player;
         if (player == null) {

@@ -89,7 +89,7 @@ public final class ShootInput {
      */
     private static Vec3d aimPoint(MinecraftClient client, ClientPlayerEntity player) {
         Vec3d from = client.gameRenderer.getCamera().getPos();
-        Vec3d direction = player.getRotationVec(1.0F);
+        Vec3d direction = CameraController.cameraLook() != null ? CameraController.cameraLook() : player.getRotationVec(1.0F);
         Vec3d end = from.add(direction.multiply(RANGE));
 
         HitResult blocks = client.world.raycast(new RaycastContext(from, end, RaycastContext.ShapeType.COLLIDER,

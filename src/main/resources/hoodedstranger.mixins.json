@@ -12,7 +12,10 @@
     "MouseMixin",
     "GameRendererMixin",
     "MinecraftClientMixin",
-    "SplashOverlayMixin"
+    "SplashOverlayMixin",
+    "PlayerEntityRendererMixin",
+    "KeyboardInputMixin",
+    "EntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1
