@@ -30,6 +30,8 @@ public class HoodedStrangerClient implements ClientModInitializer {
         // every world starts in third person
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> client.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK)));
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED
+                .register(GtaMovement::migrateKeys);
         LoadingScreens.register();
         OptionsHook.register();
         EntityRendererRegistry.register(HoodedStrangerMod.HOODED_STRANGER, HoodedStrangerRenderer::new);

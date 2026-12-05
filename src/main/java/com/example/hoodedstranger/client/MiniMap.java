@@ -228,7 +228,8 @@ public final class MiniMap {
 
         float px = (float) MathHelper.lerp(tickDelta, player.prevX, player.getX());
         float pz = (float) MathHelper.lerp(tickDelta, player.prevZ, player.getZ());
-        float yaw = player.getYaw(tickDelta);
+        float playerYaw = player.getYaw(tickDelta);
+        float yaw = CameraController.mapYaw(playerYaw);                 // the map follows the camera, not the head
         float rad = -(yaw + 180.0F) * MathHelper.RADIANS_PER_DEGREE;   // forward goes to the top
         float cos = MathHelper.cos(rad);
         float sin = MathHelper.sin(rad);
@@ -274,17 +275,9 @@ public final class MiniMap {
             context.fill(x, y + i * 2, x + w, y + i * 2 + 2, (alpha << 24) | 0x0B0D10);
         }
 
-        // player arrow (white with a dark outline, always points up)
-        int ax = Math.round(cx);
-        int ay = Math.round(cyPlayer);
-        for (int i = 0; i < 8; i++) {
-            int half = i / 2 + 1;
-            context.fill(ax - half - 1, ay - 6 + i, ax + half + 2, ay - 5 + i, 0xFF000000);
-        }
-        for (int i = 0; i < 8; i++) {
-            int half = i / 2;
-            context.fill(ax - half, ay - 6 + i, ax + half + 1, ay - 5 + i, 0xFFFFFFFF);
-        }
+        // player arrow (white with a dark outline): points where the character faces, relative to the map, which is
+        // turned with the camera. Without free look both are the same, so it points up like before.
+        drawArrow(context, Math.round(cx), Math.round(cyPlayer), MathHelper.wrapDegrees(playerYaw - yaw));
         context.disableScissor();
 
         // rounded top corners
@@ -306,6 +299,49 @@ public final class MiniMap {
         context.fill(mx - 4, my - 5, mx + 5, my + 6, 0xFF000000);
         context.fill(mx - 4, my - 4, mx + 5, my + 5, 0xFF2B3038);
         context.drawCenteredTextWithShadow(client.textRenderer, "N", mx, my - 4, 0xFFFFFF);
+    }
+
+    /** A filled triangle (tip, two back corners), turned clockwise by {@code degrees}, with a dark outline. */
+    private static void drawArrow(DrawContext context, int ax, int ay, float degrees) {
+        float rad = degrees * MathHelper.RADIANS_PER_DEGREE;
+        float cos = MathHelper.cos(rad);
+        float sin = MathHelper.sin(rad);
+        // outline: the same triangle, a little bigger
+        arrowShape(context, ax, ay, cos, sin, 1.45F, 0xFF000000);
+        arrowShape(context, ax, ay, cos, sin, 1.0F, 0xFFFFFFFF);
+    }
+
+    private static void arrowShape(DrawContext context, int ax, int ay, float cos, float sin, float scale, int color) {
+        // local corners (x right, y down), the tip is at the top
+        float[][] local = {{0.0F, -6.5F}, {4.5F, 5.0F}, {0.0F, 2.5F}, {-4.5F, 5.0F}};
+        float[] px = new float[4];
+        float[] py = new float[4];
+        for (int i = 0; i < 4; i++) {
+            float lx = local[i][0] * scale;
+            float ly = (local[i][1]) * scale;
+            px[i] = lx * cos - ly * sin;
+            py[i] = lx * sin + ly * cos;
+        }
+        for (int y = -11; y <= 11; y++) {
+            for (int x = -11; x <= 11; x++) {
+                float fx = x + 0.5F;
+                float fy = y + 0.5F;
+                // inside the arrow-head = inside triangle (tip, right, centre) or (tip, centre, left)
+                if (inside(fx, fy, px[0], py[0], px[1], py[1], px[2], py[2])
+                        || inside(fx, fy, px[0], py[0], px[2], py[2], px[3], py[3])) {
+                    context.fill(ax + x, ay + y, ax + x + 1, ay + y + 1, color);
+                }
+            }
+        }
+    }
+
+    private static boolean inside(float x, float y, float x1, float y1, float x2, float y2, float x3, float y3) {
+        float d1 = (x - x2) * (y1 - y2) - (x1 - x2) * (y - y2);
+        float d2 = (x - x3) * (y2 - y3) - (x2 - x3) * (y - y3);
+        float d3 = (x - x1) * (y3 - y1) - (x3 - x1) * (y - y1);
+        boolean neg = d1 < 0 || d2 < 0 || d3 < 0;
+        boolean pos = d1 > 0 || d2 > 0 || d3 > 0;
+        return !(neg && pos);
     }
 
     /** The terrain texture drawn as a grid of small quads put through a simple perspective, so the map looks tilted. */

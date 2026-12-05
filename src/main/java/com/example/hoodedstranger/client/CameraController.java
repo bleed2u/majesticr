@@ -49,7 +49,7 @@ public final class CameraController {
 
     // set by the mixin at the start of Camera#update, read by the distance modifier
     static boolean third;
-    public static boolean inverse;
+    static boolean inverse;
 
     private static final double PHASE_WRAP = Math.PI * 2.0 * 500.0;
 
@@ -102,47 +102,101 @@ public final class CameraController {
         return active ? Vec3d.fromPolar(camPitch, camYaw) : null;
     }
 
-    public static float camYaw() {
+    static float camYaw() {
         return camYaw;
     }
 
-    public static float camPitch() {
+    static float camPitch() {
         return camPitch;
     }
 
+    /** Share of the remaining angle the character turns per tick while walking / while swinging round to the aim. */
+    private static final float WALK_TURN = 0.30F;
+    /** The same at full sprint: wider turns. */
+    private static final float RUN_TURN = 0.15F;
+    private static final float AIM_TURN = 0.45F;
+    /** The fastest turn per tick, degrees: even a half turn is visible as a turn. */
+    private static final float MAX_TURN = 34.0F;
+
     /**
-     * Called after the keyboard input of a tick: W / A / S / D are relative to the camera. The character turns to the
-     * direction it walks in and always walks "forward"; when it faces the camera (aiming) vanilla strafing is used.
+     * One tick of a smooth turn: moves {@code yaw} a share of the way to {@code target} along the shortest way (never
+     * further than {@link #MAX_TURN}), and lands exactly on it once closer than {@code snap} degrees. The result
+     * continues {@code yaw} without a jump at +-180, so the render interpolation never spins the wrong way.
+     */
+    private static float turnTowards(float yaw, float target, float share, float snap) {
+        float diff = MathHelper.wrapDegrees(target - yaw);
+        if (Math.abs(diff) <= snap) {
+            return yaw + diff;
+        }
+        float step = MathHelper.clamp(diff * share, -MAX_TURN, MAX_TURN);
+        return yaw + step;
+    }
+
+    /** The yaw the minimap turns with: where the camera looks (the character's own yaw outside free look). */
+    public static float mapYaw(float playerYaw) {
+        return active ? camYaw : playerYaw;
+    }
+
+    /**
+     * Called after the keyboard input of a tick. In free look W / A / S / D are relative to the camera: the character
+     * turns (gradually) to the direction it walks in and always walks "forward"; when it faces the camera (aiming)
+     * vanilla strafing is used. On foot the speed itself comes from {@link GtaMovement}: gaits and inertia.
      */
     public static void adjustInput(net.minecraft.client.input.Input input) {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientPlayerEntity player = client.player;
-        if (!active || player == null) {
+        if (player == null) {
+            GtaMovement.reset();
             return;
         }
-        if (facingCamera(client)) {
-            player.setYaw(camYaw);
-            player.setPitch(camPitch);
-            player.prevYaw = camYaw - MathHelper.wrapDegrees(camYaw - player.prevYaw);
-            player.prevPitch = camPitch;
+        boolean gta = GtaMovement.applicable(player);
+        if (!active && !gta) {
+            GtaMovement.reset();
             return;
         }
         float forward = input.movementForward;
         float side = input.movementSideways;                       // positive = left
-        if (forward == 0.0F && side == 0.0F) {
-            return;
+        float length = (float) Math.sqrt(forward * forward + side * side);
+        float keys = Math.min(1.0F, length);                       // below 1 while sneaking / using an item
+        boolean aiming = active && facingCamera(client);
+        // by default the direction is given relative to the character (first person, aiming): vanilla strafing
+        float dirF = length > 1.0E-4F ? forward / length : 0.0F;
+        float dirS = length > 1.0E-4F ? side / length : 0.0F;
+        float penalty = 1.0F;
+
+        if (aiming) {
+            // the character swings round to the camera instead of snapping to it; small differences are followed
+            // exactly, so the aim stays precise while the mouse moves
+            player.setYaw(turnTowards(player.getYaw(), camYaw, AIM_TURN, 14.0F));
+            player.setPitch(camPitch);
+            player.prevPitch = camPitch;
+        } else if (active && length > 1.0E-4F) {
+            double yaw = Math.toRadians(camYaw);
+            double sin = Math.sin(yaw);
+            double cos = Math.cos(yaw);
+            double dx = side * cos - forward * sin;                // world direction, like vanilla does it
+            double dz = forward * cos + side * sin;
+            float target = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            float away = Math.abs(MathHelper.wrapDegrees(target - player.getYaw()));
+            // the faster the character, the wider its turns (a heavy body); turning round also costs speed
+            float fast = MathHelper.clamp(GtaMovement.speed() / 1.3F, 0.0F, 1.0F);
+            player.setYaw(turnTowards(player.getYaw(), target, MathHelper.lerp(fast, WALK_TURN, RUN_TURN), 0.5F));
+            player.setPitch(player.getPitch() * 0.8F);
+            float x = MathHelper.clamp((away - 20.0F) / 100.0F, 0.0F, 1.0F);
+            penalty = 1.0F - 0.65F * x * x * (3.0F - 2.0F * x);
+            dirF = 1.0F;                                           // always walks forward, the yaw does the steering
+            dirS = 0.0F;
+        } else if (active) {
+            dirF = 0.0F;                                           // no keys: slides on in the direction it faces
+            dirS = 0.0F;
         }
-        double yaw = Math.toRadians(camYaw);
-        double sin = Math.sin(yaw);
-        double cos = Math.cos(yaw);
-        double dx = side * cos - forward * sin;                    // world direction, like vanilla does it
-        double dz = forward * cos + side * sin;
-        float target = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        player.setYaw(target);
-        player.prevYaw = target - MathHelper.wrapDegrees(target - player.prevYaw);
-        player.setPitch(player.getPitch() * 0.8F);
-        input.movementForward = (float) Math.min(1.0, Math.sqrt(forward * forward + side * side));
-        input.movementSideways = 0.0F;
+
+        if (gta) {
+            GtaMovement.apply(client, player, input, dirF, dirS, keys, penalty, aiming);
+        } else if (active && !aiming) {
+            input.movementForward = keys;                          // free look without the gaits (flying in creative)
+            input.movementSideways = 0.0F;
+        }
     }
 
     public static void tick(MinecraftClient client) {

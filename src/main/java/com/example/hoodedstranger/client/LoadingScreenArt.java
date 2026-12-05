@@ -28,7 +28,7 @@ public final class LoadingScreenArt {
         final int width;
         final int height;
 
-        Art(String name) throws Exception {
+        Art(String name, boolean pixelated) throws Exception {
             id = new Identifier("hoodedstranger", "loading_" + name);
             try (InputStream in = Files.newInputStream(FabricLoader.getInstance().getModContainer("hoodedstranger")
                     .orElseThrow().findPath("assets/hoodedstranger/loading/" + name + ".png").orElseThrow())) {
@@ -37,11 +37,12 @@ public final class LoadingScreenArt {
                 height = image.getHeight();
                 texture = new NativeImageBackedTexture(image);
             }
-            texture.setFilter(true, false);
+            texture.setFilter(!pixelated, false);                  // pixel art must stay sharp: no smoothing
         }
     }
 
     private static Art logo;
+    private static Art pixelLogo;
     private static Art disclaimer;
     private static boolean failed;
 
@@ -52,9 +53,9 @@ public final class LoadingScreenArt {
         return ((int) (MathHelper.clamp(alpha, 0.0F, 1.0F) * 255.0F) << 24) | (rgb & 0xFFFFFF);
     }
 
-    private static Art load(String name) {
+    private static Art load(String name, boolean pixelated) {
         try {
-            Art art = new Art(name);
+            Art art = new Art(name, pixelated);
             return art;
         } catch (Exception e) {
             failed = true;
@@ -75,9 +76,33 @@ public final class LoadingScreenArt {
         return height;
     }
 
+    /** Draws a pixel-art picture with every texel as {@code scale} x {@code scale} GUI pixels (stays sharp). */
+    private static void blitPixels(DrawContext c, Art art, int x, int y, int scale, float alpha) {
+        MinecraftClient.getInstance().getTextureManager().registerTexture(art.id, art.texture);
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, MathHelper.clamp(alpha, 0.0F, 1.0F));
+        c.drawTexture(art.id, x, y, art.width * scale, art.height * scale, 0.0F, 0.0F, art.width, art.height,
+                art.width, art.height);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    /** The biggest whole number of GUI pixels per texel with which the picture is not wider than {@code maxWidth}. */
+    private static int pixelScale(Art art, float maxWidth, int min, int max) {
+        return MathHelper.clamp((int) (maxWidth / art.width), min, max);
+    }
+
+    /** The logo in the game's own pixel font, used on the loading screens (the menus keep the smooth logo). */
+    private static Art pixelLogoArt() {
+        if (pixelLogo == null && !failed) {
+            pixelLogo = load("logo_pixel", true);
+        }
+        return pixelLogo;
+    }
+
     private static Art logoArt() {
         if (logo == null && !failed) {
-            logo = load("logo");
+            logo = load("logo", false);
         }
         return logo;
     }
@@ -113,27 +138,27 @@ public final class LoadingScreenArt {
         int h = c.getScaledWindowHeight();
         c.fill(0, 0, w, h, col(BACKGROUND, fade));
         if (disclaimer == null && !failed) {
-            disclaimer = load("disclaimer");
+            disclaimer = load("disclaimer", true);
         }
-        Art lg = logoArt();
+        Art lg = pixelLogoArt();
         Art ds = disclaimer;
         int cx = w / 2;
-        int logoW = (int) Math.min(w * 0.30F, 330.0F);
-        int logoH = lg == null ? 0 : Math.round(logoW * lg.height / (float) lg.width);
-        int discW = (int) Math.min(w * 0.50F, 330.0F);
-        int discH = ds == null ? 0 : Math.round(discW * ds.height / (float) ds.width);
+        int logoK = lg == null ? 1 : pixelScale(lg, Math.min(w * 0.45F, 330.0F), 2, 8);
+        int logoH = lg == null ? 0 : lg.height * logoK;
+        int discK = ds == null ? 1 : pixelScale(ds, w * 0.85F, 1, 3);
+        int discH = ds == null ? 0 : ds.height * discK;
         int total = logoH + 18 + discH + 22 + 4;
         int y = h / 2 - total / 2;
         try {
             if (lg != null) {
-                blit(c, lg, cx - logoW / 2, y, logoW, fade);
+                blitPixels(c, lg, cx - lg.width * logoK / 2, y, logoK, fade);
             }
             y += logoH + 18;
             if (ds != null) {
-                blit(c, ds, cx - discW / 2, y, discW, fade);
+                blitPixels(c, ds, cx - ds.width * discK / 2, y, discK, fade);
             }
         } catch (RuntimeException e) {
-            logo = null;
+            pixelLogo = null;
             disclaimer = null;
         }
         y += discH + 22;
@@ -155,11 +180,17 @@ public final class LoadingScreenArt {
         int h = c.getScaledWindowHeight();
         c.fill(0, 0, w, h, 0xFF000000 | BACKGROUND);
         int cx = w / 2;
-        int logoH = (int) Math.min(w * 0.30F, 330.0F) * 18 / 100;
-        logoH = Math.max(24, (int) (Math.min(w * 0.30F, 330.0F) * logoAspect()));
+        Art lg = pixelLogoArt();
+        int logoK = lg == null ? 1 : pixelScale(lg, Math.min(w * 0.45F, 330.0F), 2, 8);
+        int logoH = lg == null ? 0 : lg.height * logoK;
         int y = h / 2 - (logoH + 14 + 11 + 14 + 4) / 2;
-        int logoW = Math.round(logoH / logoAspect());
-        drawLogo(c, cx - logoW / 2, y, logoH, 1.0F);
+        if (lg != null) {
+            try {
+                blitPixels(c, lg, cx - lg.width * logoK / 2, y, logoK, 1.0F);
+            } catch (RuntimeException e) {
+                pixelLogo = null;                                  // re-created on the next frame
+            }
+        }
         y += logoH + 14;
         c.drawCenteredTextWithShadow(mc.textRenderer, label, cx, y, 0xFF8A8A8A);
         y += 11 + 14;
