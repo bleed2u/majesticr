@@ -65,6 +65,11 @@ public final class PlayerAnimBridge {
         }
 
         @Override
+        public void setupAnim(float tickDelta) {
+            // This layer computes its pose lazily in get3DTransform for the current render tick.
+        }
+
+        @Override
         public Vec3f get3DTransform(String modelName, TransformType type, float tickDelta, Vec3f value0) {
             if (type != TransformType.BEND) {
                 return value0;
