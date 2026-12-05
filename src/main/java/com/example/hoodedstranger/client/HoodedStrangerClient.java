@@ -27,6 +27,8 @@ public class HoodedStrangerClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CrosshairConfig.load();
+        // knees and elbows that really bend (PlayerAnimator + Bendy-lib); harmless if Bendy-lib is not installed
+        PlayerAnimBridge.init();
         // every world starts in third person
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> client.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK)));

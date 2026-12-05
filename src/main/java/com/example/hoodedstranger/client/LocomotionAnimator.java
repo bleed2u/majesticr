@@ -130,6 +130,28 @@ public final class LocomotionAnimator {
         return s == null ? 0.0F : MathHelper.lerp(td, s.prevKick, s.kick);
     }
 
+    /**
+     * Smoothed state of this layer for {@link LimbBend}. Fills {@code out} with:
+     * fall, rise, climb, tread, swim, land, lead leg (+1 right / -1 left), climb phase, water phase.
+     */
+    public static void blends(PlayerEntity player, float td, float[] out) {
+        S s = STATES.get(player);
+        if (s == null) {
+            java.util.Arrays.fill(out, 0, 9, 0.0F);
+            out[6] = 1.0F;
+            return;
+        }
+        out[0] = MathHelper.lerp(td, s.prevFall, s.fall);
+        out[1] = MathHelper.lerp(td, s.prevRise, s.rise);
+        out[2] = MathHelper.lerp(td, s.prevClimb, s.climb);
+        out[3] = MathHelper.lerp(td, s.prevTread, s.tread);
+        out[4] = MathHelper.lerp(td, s.prevSwim, s.swim);
+        out[5] = MathHelper.lerp(td, s.prevLand, s.land);
+        out[6] = s.lead;
+        out[7] = lerpPhase(s.prevClimbPhase, s.climbPhase, td);
+        out[8] = lerpPhase(s.prevWaterPhase, s.waterPhase, td);
+    }
+
     private static float smoothstep(float a, float b, float x) {
         float t = MathHelper.clamp((x - a) / (b - a), 0.0F, 1.0F);
         return t * t * (3.0F - 2.0F * t);
