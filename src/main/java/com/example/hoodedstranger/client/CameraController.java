@@ -49,7 +49,7 @@ public final class CameraController {
 
     // set by the mixin at the start of Camera#update, read by the distance modifier
     static boolean third;
-    static boolean inverse;
+    public static boolean inverse;
 
     private static final double PHASE_WRAP = Math.PI * 2.0 * 500.0;
 
@@ -102,11 +102,11 @@ public final class CameraController {
         return active ? Vec3d.fromPolar(camPitch, camYaw) : null;
     }
 
-    static float camYaw() {
+    public static float camYaw() {
         return camYaw;
     }
 
-    static float camPitch() {
+    public static float camPitch() {
         return camPitch;
     }
 
