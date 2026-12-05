@@ -70,7 +70,7 @@ public class GunItem extends Item implements FabricItem {
      * from the wrong place.
      */
     public Vec3d muzzleOffset() {
-        return this.automatic ? new Vec3d(0.20, 0.26, 1.30) : new Vec3d(0.20, 0.21, 1.13);
+        return this.automatic ? new Vec3d(0.20, 0.27, 1.29) : new Vec3d(0.20, 0.23, 1.15);
     }
 
     public float getRecoil() {

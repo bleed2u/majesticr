@@ -49,7 +49,7 @@ public final class CameraController {
 
     // set by the mixin at the start of Camera#update, read by the distance modifier
     static boolean third;
-    public static boolean inverse;
+    static boolean inverse;
 
     private static final double PHASE_WRAP = Math.PI * 2.0 * 500.0;
 
@@ -102,11 +102,11 @@ public final class CameraController {
         return active ? Vec3d.fromPolar(camPitch, camYaw) : null;
     }
 
-    public static float camYaw() {
+    static float camYaw() {
         return camYaw;
     }
 
-    public static float camPitch() {
+    static float camPitch() {
         return camPitch;
     }
 
@@ -191,6 +191,9 @@ public final class CameraController {
             dirS = 0.0F;
         }
 
+        if (!gta) {
+            GtaMovement.clearBoost(player);
+        }
         if (gta) {
             GtaMovement.apply(client, player, input, dirF, dirS, keys, penalty, aiming);
         } else if (active && !aiming) {

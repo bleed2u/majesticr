@@ -23,17 +23,17 @@ import org.joml.Vector3f;
  * ("outward" = towards the side of the main arm) and are mirrored automatically for left-handed players.
  *
  * The numbers marked TUNING are the ones to change if something sits a little off in your game.
- * Gun scale must match "firstperson_righthand" in models/item/*.json (revolver 0.48, m4a4 0.40), and the muzzle
+ * Gun scale must match "firstperson_righthand" in models/item/*.json (Revolver MK2 0.28, Carbine Rifle 0.32), and the muzzle
  * offsets in GunItem#muzzleOffset must match ORIGIN + muzzle point, so tracers leave the barrel.
  */
 public final class FirstPersonWeaponRenderer {
     // ---- TUNING: where the middle of the gun model sits on screen ----
-    private static final float[] REV_ORIGIN = {0.20F, -0.33F, -0.72F};
-    private static final float[] RIF_ORIGIN = {0.20F, -0.35F, -0.70F};
+    private static final float[] REV_ORIGIN = {0.20F, -0.2975F, -0.89F};
+    private static final float[] RIF_ORIGIN = {0.20F, -0.272F, -0.828F};
 
     // ---- TUNING: main hand centre relative to the gun origin, and the arm direction (shoulder -> hand) ----
-    private static final float[] REV_MAIN = {0.13F, -0.02F, 0.04F};
-    private static final float[] RIF_MAIN = {0.13F, -0.03F, 0.02F};
+    private static final float[] REV_MAIN = {0.13F, -0.0525F, 0.21F};
+    private static final float[] RIF_MAIN = {0.13F, -0.108F, 0.148F};
     private static final float[] MAIN_DIR = {-0.15F, 0.45F, -0.70F};
 
     // ---- TUNING: support hand (path while reloading, direction of the arm) ----
@@ -42,25 +42,25 @@ public final class FirstPersonWeaponRenderer {
 
     private static final float[] REV_OFF_T = {0, 0.2F, 0.3F, 0.4F, 0.5F, 0.6F, 0.7F, 0.8F, 1.0F};
     private static final float[][] REV_OFF = {
-            {-0.12F, -0.075F, 0.03F},   // resting on the grip
-            {-0.14F, 0.02F, -0.05F},    // at the cylinder
-            {-0.14F, -0.05F, -0.02F},   // pushing a round in
-            {-0.14F, 0.02F, -0.05F},
-            {-0.14F, -0.05F, -0.02F},
-            {-0.14F, 0.02F, -0.05F},
-            {-0.14F, -0.05F, -0.02F},
-            {-0.14F, 0.02F, -0.05F},
-            {-0.12F, -0.075F, 0.03F}};
+            {-0.12F, -0.1075F, 0.20F},  // resting on the grip
+            {-0.12F, -0.035F, 0.095F},  // at the cylinder
+            {-0.12F, -0.105F, 0.125F},  // pushing a round in
+            {-0.12F, -0.035F, 0.095F},
+            {-0.12F, -0.105F, 0.125F},
+            {-0.12F, -0.035F, 0.095F},
+            {-0.12F, -0.105F, 0.125F},
+            {-0.12F, -0.035F, 0.095F},
+            {-0.12F, -0.1075F, 0.20F}};
 
     private static final float[] RIF_OFF_T = {0, 0.15F, 0.35F, 0.55F, 0.75F, 0.9F, 1.0F};
     private static final float[][] RIF_OFF = {
-            {-0.10F, -0.02F, -0.30F},   // on the handguard
-            {-0.10F, -0.07F, -0.12F},   // on the magazine
-            {-0.12F, -0.34F, -0.02F},   // magazine pulled out, down
-            {-0.20F, -0.75F, 0.10F},    // off screen, fetching a new one
-            {-0.10F, -0.07F, -0.12F},   // back at the magazine well
-            {-0.10F, -0.05F, -0.12F},   // pushing it in
-            {-0.10F, -0.02F, -0.30F}};
+            {-0.10F, -0.10F, -0.24F},   // on the handguard
+            {-0.10F, -0.13F, -0.02F},   // on the magazine
+            {-0.12F, -0.40F, 0.08F},    // magazine pulled out, down
+            {-0.20F, -0.80F, 0.16F},    // off screen, fetching a new one
+            {-0.10F, -0.13F, -0.02F},   // back at the magazine well
+            {-0.10F, -0.11F, -0.02F},   // pushing it in
+            {-0.10F, -0.10F, -0.24F}};
 
     // ---- TUNING: knife. Origin = where the knife model centre sits; HAND = handle centre in that frame (right-handed,
     // computed from the "firstperson_righthand" display of knife.json); DIR = arm direction shoulder -> hand ----

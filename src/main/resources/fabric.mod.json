@@ -3,7 +3,7 @@
   "id": "hoodedstranger",
   "version": "${version}",
   "name": "Hooded Stranger",
-  "description": "Neutral hooded mob, his knife, a revolver and an M4A4.",
+  "description": "Neutral hooded mob, his knife, a Revolver MK2 and a Carbine Rifle.",
   "license": "All-Rights-Reserved",
   "icon": "assets/hoodedstranger/icon.png",
   "environment": "*",

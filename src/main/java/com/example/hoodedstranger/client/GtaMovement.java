@@ -5,12 +5,16 @@ import net.minecraft.client.input.Input;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 
 /**
  * GTA V style on-foot movement: three gaits and a heavy, inertial character.
@@ -35,6 +39,15 @@ public final class GtaMovement {
     private static final float WALK = 0.42F;
     private static final float JOG = 0.78F;
     private static final float SPRINT = 1.30F;
+
+    /**
+     * Extra speed on top of the gaits (fraction): the jog and the sprint are a little faster than before. The game
+     * cannot go past input 1.0 x sprint 1.3, so this is a client-side movement speed modifier that grows with the
+     * current speed: nothing at a walk, {@link #JOG_BONUS} at the jog, {@link #SPRINT_BONUS} at a sprint.
+     */
+    private static final float JOG_BONUS = 0.12F;
+    private static final float SPRINT_BONUS = 0.10F;
+    private static final UUID BOOST_ID = UUID.fromString("5b6f3d0e-7f0a-4c55-9a3e-0d6f7a1c2b84");
 
     /** Change of the speed per tick: speeding up, easing off to a slower gait, stopping. (1.3 = 20 ticks at 0.065.) */
     private static final float ACCEL = 0.065F;
@@ -66,7 +79,52 @@ public final class GtaMovement {
         return (float) Math.sqrt(curF * curF + curS * curS);
     }
 
+    /** Speed bonus for a speed given in walk units: 0 up to the walk, rising to the jog bonus, then the sprint bonus. */
+    private static float boostFor(float v) {
+        if (v <= WALK) {
+            return 0.0F;
+        }
+        if (v <= JOG) {
+            return JOG_BONUS * (v - WALK) / (JOG - WALK);
+        }
+        float t = MathHelper.clamp((v - JOG) / (SPRINT - JOG), 0.0F, 1.0F);
+        return MathHelper.lerp(t, JOG_BONUS, SPRINT_BONUS);
+    }
+
+    private static void setBoost(ClientPlayerEntity player, float bonus) {
+        EntityAttributeInstance attribute = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+        if (attribute == null) {
+            return;
+        }
+        EntityAttributeModifier current = attribute.getModifier(BOOST_ID);
+        if (bonus < 0.002F) {
+            if (current != null) {
+                attribute.removeModifier(BOOST_ID);
+            }
+            return;
+        }
+        if (current != null && Math.abs(current.getValue() - bonus) < 0.002) {
+            return;
+        }
+        if (current != null) {
+            attribute.removeModifier(BOOST_ID);
+        }
+        attribute.addTemporaryModifier(new EntityAttributeModifier(BOOST_ID, "hoodedstranger.run_boost", bonus,
+                EntityAttributeModifier.Operation.MULTIPLY_TOTAL));
+    }
+
+    /** Removes the speed bonus (used wherever the gaits do not apply: flying, swimming, ...). */
+    public static void clearBoost(ClientPlayerEntity player) {
+        if (player != null) {
+            setBoost(player, 0.0F);
+        }
+    }
+
     public static void reset() {
+        ClientPlayerEntity player = MinecraftClient.getInstance().player;
+        if (player != null) {
+            setBoost(player, 0.0F);
+        }
         curF = 0.0F;
         curS = 0.0F;
         jog = false;
@@ -169,11 +227,12 @@ public final class GtaMovement {
             curS *= 0.8F;
         }
         float v = speed();
+        setBoost(player, boostFor(v));
         // The game takes input up to 1.0 and a x1.3 sprint flag, so above the jog the flag is set and the input is
         // divided by 1.3 (speed stays the same at the switch). Staying below 0.8 as input also keeps the vanilla
         // "start sprinting" rule (input >= 0.8) from kicking in by itself.
         boolean wantFlag = v > JOG + 0.01F && curF > 1.0E-5F && !player.isSneaking() && !player.isUsingItem();
-        float scale = wantFlag ? 1.0F / SPRINT : 1.0F;
+        float scale = wantFlag ? 1.0F / 1.3F : 1.0F;        // 1.3 = the game's own sprint multiplier
         input.movementForward = MathHelper.clamp(curF * scale, -1.0F, 1.0F);
         input.movementSideways = MathHelper.clamp(curS * scale, -1.0F, 1.0F);
         if (wantFlag) {

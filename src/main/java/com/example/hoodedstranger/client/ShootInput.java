@@ -19,7 +19,7 @@ import net.minecraft.world.RaycastContext;
 /**
  * Shooting with the left mouse button. While a gun is in the main hand the vanilla attack / block breaking is
  * cancelled (see HoodedStrangerClient) and the button is turned into a "trigger" packet instead: a click for the
- * revolver, a packet every tick while the button is held for the M4A4 (the server enforces the fire rate).
+ * revolver, a packet every tick while the button is held for the Carbine Rifle (the server enforces the fire rate).
  */
 public final class ShootInput {
     private static final double RANGE = 128.0;
