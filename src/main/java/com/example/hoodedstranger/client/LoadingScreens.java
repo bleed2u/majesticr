@@ -5,11 +5,9 @@ import net.minecraft.client.gui.screen.DownloadingTerrainScreen;
 import net.minecraft.client.gui.screen.MessageScreen;
 import net.minecraft.client.gui.screen.ProgressScreen;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
-import net.minecraft.client.gui.screen.world.LevelLoadingScreen;
 import net.minecraft.text.Text;
 
-/** Draws the mod's loading look over the vanilla "loading terrain / saving world / connecting" screens. */
+/** Draws the mod's loading look over the vanilla loading / saving / connecting screens. */
 public final class LoadingScreens {
     private LoadingScreens() {
     }
@@ -23,18 +21,24 @@ public final class LoadingScreens {
         });
     }
 
+    private static boolean isNamedScreen(Screen screen, String name) {
+        return screen.getClass().getSimpleName().equals(name);
+    }
+
     private static boolean isLoadingScreen(Screen screen) {
-        return screen instanceof DownloadingTerrainScreen || screen instanceof LevelLoadingScreen
-                || screen instanceof MessageScreen || screen instanceof ProgressScreen
-                || screen instanceof ConnectScreen;
+        return screen instanceof DownloadingTerrainScreen
+                || screen instanceof MessageScreen
+                || screen instanceof ProgressScreen
+                || isNamedScreen(screen, "LevelLoadingScreen")
+                || isNamedScreen(screen, "ConnectScreen");
     }
 
     private static Text label(Screen screen) {
-        if (screen instanceof ConnectScreen) {
+        if (isNamedScreen(screen, "ConnectScreen")) {
             return Text.translatable("menu.hoodedstranger.connecting");
         }
         if (screen instanceof MessageScreen && !screen.getTitle().getString().isBlank()) {
-            return screen.getTitle();                                  // e.g. "Saving world"
+            return screen.getTitle();
         }
         if (screen instanceof ProgressScreen) {
             return Text.translatable("menu.hoodedstranger.please_wait");
@@ -43,6 +47,7 @@ public final class LoadingScreens {
     }
 
     private static Text hint(Screen screen) {
-        return screen instanceof ConnectScreen ? Text.translatable("menu.hoodedstranger.esc_cancel") : null;
+        return isNamedScreen(screen, "ConnectScreen")
+                ? Text.translatable("menu.hoodedstranger.esc_cancel") : null;
     }
 }
